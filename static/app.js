@@ -1,4 +1,4 @@
-/* B3 Supply Chain Sentinel Frontend — Relative-URL safe, zero CDN deps */
+/* B3 Supply Chain Sentinel Frontend — B3IQ v4, Relative-URL safe, zero CDN deps */
 (() => {
   "use strict";
 
@@ -13,6 +13,8 @@
   ];
 
   const ICONS = {
+    check:
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>',
     circleCheck:
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m5.6 8.1 1.6 1.6 3.3-3.4"/></svg>',
     triangleAlert:
@@ -31,12 +33,12 @@
     activeScan: null,
     activeView: "matrix",
     severityFilter: "all",
-    relationFilter: "all",
     searchQuery: "",
     activeEventSource: null,
     pollTimer: null,
     manifestFilename: null,
     routineLoaded: false,
+    demoMode: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -49,14 +51,16 @@
     openRoutineTabBtn: $("open-routine-tab-btn"),
     pageTitle: $("page-title"),
     pageLead: $("page-lead"),
+    headerStatus: $("header-status"),
+    headerStatusLabel: $("header-status-label"),
     scanHeaderActions: $("scan-header-actions"),
     secondaryHeaderActions: $("secondary-header-actions"),
     backToScanBtn: $("back-to-scan-btn"),
+    exportMenu: $("export-menu"),
     rescanBtn: $("rescan-btn"),
     downloadSbomLink: $("download-sbom-link"),
     downloadMdLink: $("download-md-link"),
-    scanOverflowBtn: $("scan-overflow-btn"),
-    scanOverflowMenu: $("scan-overflow-menu"),
+    downloadJsonBtn: $("download-json-btn"),
     editManifestBtn: $("edit-manifest-btn"),
     deleteScanBtn: $("delete-scan-btn"),
     themeToggleBtn: $("theme-toggle-btn"),
@@ -93,9 +97,9 @@
     kpiSandboxFindings: $("kpi-sandbox-findings"),
     kpiSandboxSub: $("kpi-sandbox-sub"),
     sbomDiffBanner: $("sbom-diff-banner"),
+    auditViewTabs: $("audit-view-tabs"),
     matrixFilters: $("matrix-filters"),
     severityFilterSelect: $("severity-filter-select"),
-    relationFilter: $("relation-filter"),
     pkgSearchInput: $("pkg-search-input"),
     tableSortStatus: $("table-sort-status"),
     depTable: $("dep-table"),
@@ -197,12 +201,12 @@
     const ts = Date.parse(iso);
     if (Number.isNaN(ts)) return "";
     const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-    if (diffSec < 60) return "Audited just now";
+    if (diffSec < 60) return "just now";
     const diffMin = Math.round(diffSec / 60);
-    if (diffMin < 60) return `Audited ${diffMin}m ago`;
+    if (diffMin < 60) return `${diffMin}m ago`;
     const diffHr = Math.round(diffMin / 60);
-    if (diffHr < 24) return `Audited ${diffHr}h ago`;
-    return `Audited ${formatShortTime(iso)}`;
+    if (diffHr < 24) return `${diffHr}h ago`;
+    return formatShortTime(iso);
   }
 
   function capitalize(s) {
@@ -259,6 +263,11 @@
     return map[step] || String(step || "Step").replaceAll("_", " ");
   }
 
+  function setHeaderStatus(tone, label) {
+    el.headerStatus.dataset.tone = tone;
+    el.headerStatusLabel.textContent = label;
+  }
+
   // --- Theme Management ---
 
   function applyTheme(theme) {
@@ -286,18 +295,17 @@
     });
   }
 
-  // --- Overflow Menu ---
+  // --- Native <details class="b3-menu"> Dismiss ---
 
-  function closeOverflowMenu() {
-    el.scanOverflowMenu.classList.add("is-hidden");
-    el.scanOverflowBtn.setAttribute("aria-expanded", "false");
+  function closeExportMenu() {
+    if (el.exportMenu) el.exportMenu.removeAttribute("open");
   }
 
   // --- Screen Switching (Scan Report vs New Audit Composer vs Watch Routine) ---
 
   function showScreen(screenName) {
     state.screen = screenName;
-    closeOverflowMenu();
+    closeExportMenu();
 
     const isScan = screenName === "scan";
     const isComposer = screenName === "composer";
@@ -308,19 +316,18 @@
     el.routineSection.classList.toggle("is-hidden", !isRoutine);
 
     el.scanHeaderActions.classList.toggle("is-hidden", !isScan || !state.activeScan);
-    el.secondaryHeaderActions.classList.toggle(
-      "is-hidden",
-      isScan || !state.activeScan
-    );
+    el.secondaryHeaderActions.classList.toggle("is-hidden", isScan || !state.activeScan);
     el.openRoutineTabBtn.classList.toggle("active", isRoutine);
 
     if (isComposer) {
       el.pageTitle.textContent = "New dependency audit";
       el.pageLead.textContent =
         "Analyze manifests or public GitHub repositories for CVEs, OpenSSF scorecards, and static risks.";
+      setHeaderStatus(state.demoMode ? "warning" : "live", state.demoMode ? "Demo" : "Ready");
     } else if (isRoutine) {
       el.pageTitle.textContent = "Watch routine";
       el.pageLead.textContent = "Scheduled daily dependency checks and on-demand package verification.";
+      setHeaderStatus("live", "Daily");
       loadWatchRoutine();
     } else if (state.activeScan) {
       updateScanHeader(state.activeScan);
@@ -331,13 +338,21 @@
 
   function updateScanHeader(scan) {
     el.pageTitle.textContent = scan.target_name || "Audit report";
+    // Concise subtitle: npm · package.json · 2h ago (no duplicate dependency count)
     const parts = [
       scan.ecosystem || "manifest",
       scan.manifest_filename || "manifest",
-      `${scan.total_packages || 0} ${scan.total_packages === 1 ? "dependency" : "dependencies"}`,
       formatRelativeAuditTime(scan.completed_at || scan.created_at),
     ].filter(Boolean);
     el.pageLead.textContent = parts.join(" · ");
+
+    if (scan.status === "failed") {
+      setHeaderStatus("error", "Failed");
+    } else if (scan.status === "running" || scan.status === "queued") {
+      setHeaderStatus("warning", "Scanning");
+    } else {
+      setHeaderStatus("live", "Ready");
+    }
   }
 
   function openNewAuditComposer(prefillScan = null) {
@@ -576,7 +591,7 @@
       const meta = document.createElement("div");
       meta.className = "history-meta";
       const leftMeta = document.createElement("span");
-      leftMeta.textContent = `${s.ecosystem} · ${s.total_packages} deps`;
+      leftMeta.textContent = `${s.ecosystem} · ${s.total_packages} pkgs`;
       const rightMeta = document.createElement("span");
       rightMeta.textContent = formatShortTime(s.created_at);
       meta.append(leftMeta, rightMeta);
@@ -614,6 +629,7 @@
     el.timelineSection.classList.remove("is-hidden");
     el.timelineHeading.textContent = `Auditing ${target}…`;
     el.timelineStageLabel.textContent = "In progress";
+    setHeaderStatus("warning", "Scanning");
     el.liveLog.innerHTML = "";
     for (const li of el.stageRail.querySelectorAll("li")) {
       li.classList.remove("is-active", "is-done");
@@ -678,6 +694,7 @@
       if (settled) return;
       settled = true;
       el.timelineStageLabel.textContent = "Failed";
+      setHeaderStatus("error", "Failed");
       appendLog(`Error: ${errText}`);
       showFormError(errText);
       closeStream();
@@ -803,7 +820,6 @@
     }
     el.sevCounts.textContent = legendParts.length ? legendParts.join(" · ") : "No packages audited";
 
-    // Update severity dropdown counts
     updateSeverityFilterOptions(counts);
 
     // KPI 3: OpenSSF Scorecard
@@ -822,7 +838,7 @@
       el.kpiScorecardSub.textContent = "No source repos scored";
     }
 
-    // KPI 4: Sandbox Audit (zero raw flags!)
+    // KPI 4: Sandbox Audit
     const sbx = scan.sandbox_audit;
     if (sbx && sbx.status !== "error") {
       const fc = sbx.findings_count ?? (sbx.findings ? sbx.findings.length : 0);
@@ -883,10 +899,10 @@
     const q = state.searchQuery.trim().toLowerCase();
     const filtered = packages.filter((pkg) => {
       if (state.severityFilter !== "all" && pkg.severity !== state.severityFilter) return false;
-      if (state.relationFilter !== "all" && pkg.relation !== state.relationFilter) return false;
       if (q) {
         const hay = [
           pkg.name,
+          pkg.relation === "INDIRECT" ? "transitive" : "direct",
           pkg.resolved_version,
           pkg.latest_version,
           ...(pkg.licenses || []),
@@ -915,29 +931,26 @@
         }
       });
 
-      // Col 1: Package
+      // Col 1: Package (semibold name + quiet unboxed 11px sub-tag; Deprecated only if deprecated)
       const thPkg = document.createElement("th");
       thPkg.scope = "row";
       thPkg.dataset.value = pkg.name;
-      const pkgCell = document.createElement("div");
-      pkgCell.className = "pkg-cell";
       const nameRow = document.createElement("div");
       nameRow.className = "pkg-name-row";
       const nameSpan = document.createElement("span");
       nameSpan.className = "mono pkg-name";
       nameSpan.textContent = pkg.name;
       const rel = document.createElement("span");
-      rel.className = `rel-tag ${pkg.relation === "INDIRECT" ? "is-indirect" : ""}`;
+      rel.className = "rel-sub";
       rel.textContent = pkg.relation === "INDIRECT" ? "transitive" : "direct";
       nameRow.append(nameSpan, rel);
       if (pkg.is_deprecated) {
         const depNote = document.createElement("span");
-        depNote.className = "badge-deprecated";
+        depNote.className = "tag-deprecated";
         depNote.textContent = "Deprecated";
         nameRow.appendChild(depNote);
       }
-      pkgCell.appendChild(nameRow);
-      thPkg.appendChild(pkgCell);
+      thPkg.appendChild(nameRow);
 
       // Col 2: Current -> Latest
       const tdVer = document.createElement("td");
@@ -951,39 +964,36 @@
         tdVer.textContent = curr;
       }
 
-      // Col 3: Advisories / CVEs
+      // Col 3: Advisories (crisp tabular-nums text, NO heavy bordered pill)
       const advs = pkg.advisories || [];
       const tdAdv = document.createElement("td");
       tdAdv.dataset.value = String(advs.length);
+      const advSpan = document.createElement("span");
       if (advs.length) {
         const maxCvss = Math.max(
           0,
           ...advs.map((a) => (typeof a.cvss3_score === "number" ? a.cvss3_score : 0))
         );
-        const sevLevel = maxCvss >= 9 ? "critical" : maxCvss >= 7 ? "high" : "medium";
-        const badge = document.createElement("span");
-        badge.className = "b3-pill tabular-nums";
-        badge.dataset.tone = severityTone(sevLevel);
-        const text =
+        const cls = maxCvss >= 9 ? "is-critical" : maxCvss >= 7 ? "is-high" : "is-medium";
+        advSpan.className = `adv-text ${cls}`;
+        advSpan.textContent =
           maxCvss > 0
             ? `${advs.length} · CVSS ${maxCvss.toFixed(1)}`
-            : `${advs.length} advisory`;
-        badge.innerHTML = `${ICONS.shieldAlert}<span>${escapeHtml(text)}</span>`;
-        tdAdv.appendChild(badge);
+            : `${advs.length} ${advs.length === 1 ? "advisory" : "advisories"}`;
       } else {
-        const cleanSpan = document.createElement("span");
-        cleanSpan.className = "muted tabular-nums";
-        cleanSpan.textContent = "0";
-        tdAdv.appendChild(cleanSpan);
+        advSpan.className = "adv-text is-zero";
+        advSpan.textContent = "0";
       }
+      tdAdv.appendChild(advSpan);
 
-      // Col 4: OpenSSF Scorecard
+      // Col 4: OpenSSF Scorecard (crisp 6.2 + slim 4px bar)
       const tdSc = document.createElement("td");
       tdSc.dataset.value = typeof pkg.scorecard_score === "number" ? String(pkg.scorecard_score) : "-1";
       if (typeof pkg.scorecard_score === "number") {
         const wrap = document.createElement("div");
         wrap.className = "scorecard-chip";
         const val = document.createElement("span");
+        val.className = "scorecard-val";
         val.textContent = pkg.scorecard_score.toFixed(1);
         const bar = document.createElement("span");
         bar.className = "scorecard-bar";
@@ -1000,47 +1010,46 @@
         wrap.append(val, bar);
         tdSc.appendChild(wrap);
       } else {
-        tdSc.className = "muted";
+        tdSc.className = "faint";
         tdSc.textContent = "—";
       }
 
-      // Col 5: License
+      // Col 5: License (quiet text, zero extra pill)
       const tdLic = document.createElement("td");
       const lics = (pkg.licenses || []).join(", ") || "—";
       tdLic.dataset.value = lics;
       const hasLicFlag = (pkg.flags || []).some((f) => String(f).startsWith("license:"));
-      if (hasLicFlag) {
-        const badge = document.createElement("span");
-        badge.className = "b3-pill";
-        badge.dataset.tone = "warning";
-        badge.textContent = lics;
-        tdLic.appendChild(badge);
-      } else {
-        const licSpan = document.createElement("span");
-        licSpan.className = lics === "—" ? "muted" : "";
-        licSpan.textContent = lics;
-        tdLic.appendChild(licSpan);
-      }
+      const licSpan = document.createElement("span");
+      licSpan.className = hasLicFlag ? "lic-warn" : lics === "—" ? "faint" : "muted";
+      licSpan.textContent = lics;
+      tdLic.appendChild(licSpan);
 
-      // Col 6: Sandbox Check (crisp 14px CircleCheck icon + Pass!)
+      // Col 6: Sandbox (clean green ✓ icon ONLY — drop repeated word "Pass")
       const tdSbx = document.createElement("td");
+      tdSbx.className = "sandbox-cell";
       const sbxFindings = pkg.sandbox_findings || [];
       if (sbxFindings.length) {
         const tag = document.createElement("span");
         tag.className = "sandbox-status is-flagged";
-        tag.innerHTML = `${ICONS.triangleAlert}<span>${sbxFindings.length} flagged</span>`;
+        tag.innerHTML = `${ICONS.triangleAlert}<span>${sbxFindings.length}</span>`;
+        tag.title = `${sbxFindings.length} sandbox finding${sbxFindings.length === 1 ? "" : "s"}`;
         tdSbx.appendChild(tag);
       } else if (scan.sandbox_audit && scan.sandbox_audit.status !== "error") {
-        const tag = document.createElement("span");
-        tag.className = "sandbox-status is-pass";
-        tag.innerHTML = `${ICONS.circleCheck}<span>Pass</span>`;
-        tdSbx.appendChild(tag);
+        const icon = document.createElement("span");
+        icon.className = "sandbox-check";
+        icon.setAttribute("role", "img");
+        icon.setAttribute("aria-label", "Sandbox audit passed");
+        icon.title = "Sandbox audit passed";
+        icon.innerHTML = ICONS.check;
+        tdSbx.appendChild(icon);
       } else {
-        tdSbx.className = "muted";
-        tdSbx.textContent = "—";
+        const dash = document.createElement("span");
+        dash.className = "faint";
+        dash.textContent = "—";
+        tdSbx.appendChild(dash);
       }
 
-      // Col 7: Risk Score + Severity
+      // Col 7: Risk (the ONLY colored .b3-pill per row for instantaneous visual scanning)
       const tdRisk = document.createElement("td");
       tdRisk.dataset.value = String(pkg.risk_score || 0);
       const sevLevel = pkg.severity || "clean";
@@ -1380,12 +1389,15 @@
 
   // --- Views, Filters & Routine ---
 
-  function setView(viewName) {
+  function setView(viewName, { focus = false } = {}) {
     state.activeView = viewName;
-    for (const btn of document.querySelectorAll(".main-card-head [data-view]")) {
+    const viewButtons = Array.from(el.auditViewTabs.querySelectorAll("[data-view]"));
+    for (const btn of viewButtons) {
       const active = btn.dataset.view === viewName;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", String(active));
+      btn.tabIndex = active ? 0 : -1;
+      if (active && focus) btn.focus();
     }
     for (const name of ["matrix", "sandbox", "report", "trace"]) {
       const pane = $(`view-${name}`);
@@ -1478,6 +1490,21 @@
     }
   }
 
+  function downloadScanJson() {
+    const scan = state.activeScan;
+    if (!scan) return;
+    const safeName = String(scan.target_name || "audit").replace(/[^A-Za-z0-9._-]+/g, "-");
+    const blob = new Blob([JSON.stringify(scan, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${safeName}-${scan.id}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   // --- Event Listeners ---
 
   function wireEvents() {
@@ -1485,7 +1512,6 @@
     el.modeRepoBtn.addEventListener("click", () => setInputMode("repo"));
 
     el.newScanBtn.addEventListener("click", () => openNewAuditComposer(null));
-
     el.openRoutineTabBtn.addEventListener("click", () => showScreen("routine"));
 
     el.backToScanBtn.addEventListener("click", () => {
@@ -1511,21 +1537,22 @@
       startAuditPayload(payload);
     });
 
-    el.scanOverflowBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const willOpen = el.scanOverflowMenu.classList.contains("is-hidden");
-      el.scanOverflowMenu.classList.toggle("is-hidden", !willOpen);
-      el.scanOverflowBtn.setAttribute("aria-expanded", String(willOpen));
-    });
-
     document.addEventListener("click", (e) => {
-      if (!e.target.closest("#scan-overflow")) {
-        closeOverflowMenu();
+      if (!e.target.closest("#export-menu")) {
+        closeExportMenu();
       }
     });
 
+    el.downloadSbomLink.addEventListener("click", closeExportMenu);
+    el.downloadMdLink.addEventListener("click", closeExportMenu);
+
+    el.downloadJsonBtn.addEventListener("click", () => {
+      closeExportMenu();
+      downloadScanJson();
+    });
+
     el.editManifestBtn.addEventListener("click", () => {
-      closeOverflowMenu();
+      closeExportMenu();
       openNewAuditComposer(state.activeScan);
     });
 
@@ -1570,17 +1597,24 @@
       await startAuditPayload(payload);
     });
 
-    for (const btn of document.querySelectorAll(".main-card-head [data-view]")) {
+    const viewButtons = Array.from(el.auditViewTabs.querySelectorAll("[data-view]"));
+    for (const btn of viewButtons) {
       btn.addEventListener("click", () => setView(btn.dataset.view));
+      btn.addEventListener("keydown", (e) => {
+        const idx = viewButtons.indexOf(btn);
+        let nextIdx = idx;
+        if (e.key === "ArrowRight") nextIdx = (idx + 1) % viewButtons.length;
+        else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + viewButtons.length) % viewButtons.length;
+        else if (e.key === "Home") nextIdx = 0;
+        else if (e.key === "End") nextIdx = viewButtons.length - 1;
+        else return;
+        e.preventDefault();
+        setView(viewButtons[nextIdx].dataset.view, { focus: true });
+      });
     }
 
     el.severityFilterSelect.addEventListener("change", () => {
       state.severityFilter = el.severityFilterSelect.value;
-      if (state.activeScan) renderMatrix(state.activeScan);
-    });
-
-    el.relationFilter.addEventListener("change", () => {
-      state.relationFilter = el.relationFilter.value;
       if (state.activeScan) renderMatrix(state.activeScan);
     });
 
@@ -1601,7 +1635,7 @@
     });
 
     el.deleteScanBtn.addEventListener("click", async () => {
-      closeOverflowMenu();
+      closeExportMenu();
       if (!state.activeScan) return;
       const targetName = state.activeScan.target_name || "this audit";
       if (!window.confirm(`Delete audit for "${targetName}"? This cannot be undone.`)) {
@@ -1650,10 +1684,10 @@
       }
     });
 
-    // Keyboard shortcuts: Cmd/Ctrl+Enter in composer, "/" to focus matrix search, Escape closes overflow
+    // Keyboard shortcuts: Cmd/Ctrl+Enter in composer, "/" to focus matrix search, Escape closes menu
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        closeOverflowMenu();
+        closeExportMenu();
       } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         if (state.screen === "composer" && !el.runScanBtn.disabled) {
           el.scanForm.requestSubmit();
@@ -1686,6 +1720,7 @@
         apiJson("./api/scans?limit=50"),
       ]);
 
+      state.demoMode = Boolean(health.demo_mode);
       if (health.demo_mode) {
         el.globalNotice.textContent = "Running in offline demo mode with sample vulnerability fixtures.";
         el.globalNotice.classList.remove("is-hidden");

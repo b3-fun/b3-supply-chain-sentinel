@@ -1,4 +1,4 @@
-/* B3 Supply Chain Sentinel — B3IQ v3/v4 App UI Kit
+/* B3 Supply Chain Sentinel — B3IQ v4 Minimalism & Control-Harmony Stylesheet
    Light Zinc default + Dark Zinc toggle via ./b3iq-ui.css tokens
    (--hp4-brand-600 #0c3eff / --hp4-brand-500 #306aff; supersedes legacy #2450ff token) */
 
@@ -72,6 +72,10 @@
   color: var(--app-stext);
 }
 
+.faint {
+  color: var(--app-ttext);
+}
+
 .is-hidden {
   display: none !important;
 }
@@ -105,7 +109,7 @@ code {
 /* Seamless App Shell */
 .app-shell {
   display: grid;
-  grid-template-columns: 256px minmax(0, 1fr);
+  grid-template-columns: 244px minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -115,7 +119,7 @@ code {
   color: var(--app-ptext);
   display: flex;
   flex-direction: column;
-  padding: 18px 12px 16px 14px;
+  padding: 16px 12px 16px 14px;
   gap: 12px;
   position: sticky;
   top: 0;
@@ -211,11 +215,15 @@ code {
 .history-meta {
   font-size: 11.5px;
   font-weight: 400;
-  color: var(--app-stext);
+  color: var(--app-ttext);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+}
+
+.history-item.active .history-meta {
+  color: var(--app-stext);
 }
 
 .history-score {
@@ -249,7 +257,7 @@ code {
 }
 
 .main-content {
-  padding: 20px 24px 40px 14px;
+  padding: 18px 24px 36px 14px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -258,26 +266,27 @@ code {
   margin: 0 auto;
 }
 
-/* AppPageHeader */
+/* B3IQ v4 Page Header (all right controls exact 32px / 8px radius) */
 .page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 2px 2px 2px;
+  padding: 0 2px;
 }
 
 .page-header-copy {
   min-width: 0;
-  flex: 1 1 320px;
+  flex: 1 1 300px;
 }
 
 .page-lead {
-  margin: 5px 0 0;
-  font-size: 13.5px;
+  margin: 3px 0 0;
+  font-size: 13px;
   line-height: 1.4;
   color: var(--app-stext);
+  font-variant-numeric: tabular-nums;
 }
 
 .page-header-actions {
@@ -295,57 +304,8 @@ code {
   flex-wrap: wrap;
 }
 
-/* Overflow Menu (tiered destructive action) */
-.overflow-wrap {
-  position: relative;
-}
-
-.overflow-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 30;
-  min-width: 196px;
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--ov-card);
-  box-shadow: 0 0 0 1px var(--app-pborder), var(--hp4-elevation-lg);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.overflow-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 10px;
+.menu-sep {
   border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--app-ptext);
-  font-family: var(--b3-font-sans);
-  font-size: 13px;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-
-.overflow-item:hover {
-  background: var(--app-hover);
-}
-
-.overflow-item.is-danger {
-  color: var(--hp4-danger);
-}
-
-.overflow-item.is-danger:hover {
-  background: var(--hp4-danger-soft);
-}
-
-.overflow-divider {
   height: 1px;
   background: var(--app-sborder);
   margin: 3px 6px;
@@ -396,7 +356,7 @@ code {
 .kpi-cell {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .kpi-figure-row {
@@ -433,7 +393,7 @@ code {
 /* Compact Severity Bar inside Vulnerabilities KPI cell */
 .sev-bar {
   display: flex;
-  height: 5px;
+  height: 4px;
   border-radius: 999px;
   overflow: hidden;
   background: var(--app-track);
@@ -547,23 +507,29 @@ code {
   color: var(--app-ptext);
 }
 
-.code-textarea,
-.text-input,
-.select-input {
+.code-textarea {
   width: 100%;
   padding: 9px 12px;
   font-size: 13px;
-}
-
-.code-textarea {
   resize: vertical;
   min-height: 150px;
   line-height: 1.5;
 }
 
+.text-input {
+  width: 100%;
+  padding: 0 11px;
+}
+
 .select-input {
+  appearance: none;
+  -webkit-appearance: none;
   width: auto;
-  padding: 7px 10px;
+  padding: 0 28px 0 10px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%2371717a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
 }
 
 .field-hint {
@@ -714,7 +680,7 @@ code {
   gap: 4px;
 }
 
-/* Main OvCard + Single Unified OvPanelHead */
+/* Main OvCard + Unified 32px Table Toolbar */
 .results-wrap {
   display: flex;
   flex-direction: column;
@@ -724,21 +690,20 @@ code {
 .main-card-head {
   flex-wrap: wrap;
   padding: 8px 10px;
+  min-height: 48px;
 }
 
 .matrix-filters {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .filter-select {
   appearance: none;
   -webkit-appearance: none;
-  height: 32px;
   padding: 0 26px 0 10px;
-  font-size: 12.5px;
   font-weight: 500;
   width: auto;
   cursor: pointer;
@@ -747,29 +712,16 @@ code {
   background-position: right 8px center;
 }
 
-.select-input {
-  appearance: none;
-  -webkit-appearance: none;
-  width: auto;
-  padding: 7px 28px 7px 10px;
-  cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%2371717a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 9px center;
-}
-
 .filter-search {
-  height: 32px;
   width: 210px;
   padding: 0 10px;
-  font-size: 12.5px;
 }
 
 .filter-search::placeholder {
   color: var(--app-ttext);
 }
 
-/* Risk Matrix Table */
+/* Risk Matrix Table (Minimalist Linear/Snyk Density — 1 colored pill per row) */
 .table-wrapper {
   overflow: auto;
   max-inline-size: 100%;
@@ -777,7 +729,7 @@ code {
 }
 
 .risk-table {
-  min-inline-size: 760px;
+  min-inline-size: 740px;
   font-size: 13px;
 }
 
@@ -812,7 +764,7 @@ code {
 
 .sort-icon::after {
   content: "↕";
-  opacity: 0.38;
+  opacity: 0.35;
   font-size: 11px;
 }
 
@@ -851,22 +803,26 @@ code {
   padding-bottom: 6px;
 }
 
-.risk-table tbody tr:hover th,
-.risk-table tbody tr:hover td {
-  background: var(--app-hover);
+@media (hover: hover) and (pointer: fine) {
+  .risk-table tbody tr:hover th,
+  .risk-table tbody tr:hover td {
+    background: var(--app-hover);
+  }
 }
 
-.pkg-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+.col-sandbox {
+  text-align: center;
+  width: 72px;
+}
+
+.col-risk {
+  width: 124px;
 }
 
 .pkg-name-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
@@ -876,58 +832,81 @@ code {
   color: var(--app-ptext);
 }
 
-.rel-tag {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--app-sbg);
-  box-shadow: inset 0 0 0 1px var(--app-sborder);
-  color: var(--app-stext);
-}
-
-.rel-tag.is-indirect {
-  color: var(--hp4-accent-text);
-  background: var(--hp4-accent-soft);
-  box-shadow: inset 0 0 0 1px var(--hp4-brand-200);
-}
-
-/* Fix deprecated tag: strictly fit-content inline-flex, never stretched! */
-.badge-deprecated,
-.flag-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  width: fit-content;
-  align-self: flex-start;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 5px;
+/* Quiet unboxed dependency relation sub-tag (zero border/pill soup) */
+.rel-sub {
   font-family: var(--b3-font-sans);
   font-size: 11px;
   font-weight: 500;
-  white-space: nowrap;
-  color: var(--sev-high);
-  background: var(--sev-high-bg);
-  box-shadow: inset 0 0 0 1px var(--sev-high-line);
+  color: var(--app-ttext);
+  letter-spacing: 0;
 }
 
+/* Subtle Deprecated tag shown ONLY on deprecated packages */
+.tag-deprecated {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-family: var(--b3-font-sans);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--sev-high);
+  background: var(--sev-high-bg);
+}
+
+/* Advisories column: crisp tabular-nums text, NO heavy bordered pill */
+.adv-text {
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.adv-text.is-critical {
+  color: var(--sev-critical);
+  font-weight: 600;
+}
+
+.adv-text.is-high {
+  color: var(--sev-high);
+  font-weight: 600;
+}
+
+.adv-text.is-medium {
+  color: var(--app-stext);
+  font-weight: 500;
+}
+
+.adv-text.is-zero {
+  color: var(--app-ttext);
+  font-weight: 400;
+}
+
+.lic-warn {
+  color: var(--sev-medium);
+  font-weight: 500;
+}
+
+/* OpenSSF Scorecard: crisp number + slim 4px bar */
 .scorecard-chip {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--app-ptext);
   font-variant-numeric: tabular-nums;
 }
 
+.scorecard-val {
+  min-width: 24px;
+}
+
 .scorecard-bar {
-  width: 44px;
-  height: 5px;
+  width: 40px;
+  height: 4px;
   border-radius: 999px;
   background: var(--app-track);
   overflow: hidden;
@@ -939,11 +918,28 @@ code {
   border-radius: 999px;
 }
 
+/* Sandbox column: clean green check icon only (drop repeated "Pass" word) */
+.sandbox-cell {
+  text-align: center;
+}
+
+.sandbox-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--hp4-live-text);
+}
+
+.sandbox-check > svg {
+  width: 15px;
+  height: 15px;
+}
+
 .sandbox-status {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -969,6 +965,7 @@ code {
 .version-cell {
   font-size: 12.5px;
   white-space: nowrap;
+  color: var(--app-stext);
 }
 
 .ver-arrow {

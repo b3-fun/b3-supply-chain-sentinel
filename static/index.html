@@ -77,7 +77,7 @@
         <!-- Global Notice (only shown in demo mode or gateway error) -->
         <div id="global-notice" class="alert-banner is-warn is-hidden" role="status"></div>
 
-        <!-- AppPageHeader -->
+        <!-- Unified B3IQ v4 Page Header (all controls exact 32px / 8px radius) -->
         <header class="page-header" id="page-header">
           <div class="page-header-copy">
             <h1 class="b3-title" id="page-title">Supply Chain Sentinel</h1>
@@ -85,8 +85,59 @@
           </div>
 
           <div class="page-header-actions">
+            <span class="b3-status-inline" id="header-status" data-tone="live" role="status">
+              <span class="b3-live-dot" aria-hidden="true"></span>
+              <span id="header-status-label">Ready</span>
+            </span>
+            <span class="b3-vdiv" aria-hidden="true"></span>
+
             <!-- Active scan actions (shown when viewing a scan) -->
             <div id="scan-header-actions" class="action-group is-hidden">
+              <details class="b3-menu" id="export-menu">
+                <summary class="b3-btn b3-btn-raised" data-size="sm" aria-haspopup="menu">
+                  <span>Export</span>
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>
+                  </svg>
+                </summary>
+                <div class="b3-menu-panel" role="menu">
+                  <a id="download-sbom-link" class="b3-menu-item" href="#" download role="menuitem">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8 2.5v7.25M5.25 7.25 8 10l2.75-2.75M2.75 11.75v1.5h10.5v-1.5"/>
+                    </svg>
+                    <span>Export SBOM</span>
+                  </a>
+                  <a id="download-md-link" class="b3-menu-item" href="#" download role="menuitem">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M9.5 2H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.5L9.5 2Z"/>
+                      <path d="M9.5 2v3.5H13M5.5 8.5h5M5.5 11h3.5"/>
+                    </svg>
+                    <span>Export .md</span>
+                  </a>
+                  <button type="button" id="download-json-btn" class="b3-menu-item" role="menuitem">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M5.5 3.25C4.5 3.25 4 3.85 4 4.75v1.7c0 .6-.4 1.15-1 1.55.6.4 1 .95 1 1.55v1.7c0 .9.5 1.5 1.5 1.5"/>
+                      <path d="M10.5 3.25c1 0 1.5.6 1.5 1.5v1.7c0 .6.4 1.15 1 1.55-.6.4-1 .95-1 1.55v1.7c0 .9-.5 1.5-1.5 1.5"/>
+                    </svg>
+                    <span>Export JSON</span>
+                  </button>
+                  <hr class="menu-sep" aria-hidden="true">
+                  <button type="button" id="edit-manifest-btn" class="b3-menu-item" role="menuitem">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="8" cy="8" r="2.2"/>
+                      <path d="M8 1.75v1.4M8 12.85v1.4M1.75 8h1.4M12.85 8h1.4M3.58 3.58l1 1M11.42 11.42l1 1M12.42 3.58l-1 1M4.58 11.42l-1 1"/>
+                    </svg>
+                    <span>Settings</span>
+                  </button>
+                  <button type="button" id="delete-scan-btn" class="b3-menu-item" data-tone="danger" role="menuitem">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2.5 4.5h11M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M4.5 4.5l.6 8.5a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.5"/>
+                    </svg>
+                    <span>Delete audit</span>
+                  </button>
+                </div>
+              </details>
+
               <button type="button" id="rescan-btn" class="b3-btn b3-btn-brand" data-size="sm">
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6"/>
@@ -94,44 +145,6 @@
                 </svg>
                 <span>Re-scan</span>
               </button>
-              <a id="download-sbom-link" class="b3-btn b3-btn-raised" data-size="sm" href="#" download>
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M8 2.5v7.25M5.25 7.25 8 10l2.75-2.75M2.75 11.75v1.5h10.5v-1.5"/>
-                </svg>
-                <span>Export SBOM</span>
-              </a>
-              <a id="download-md-link" class="b3-btn b3-btn-raised" data-size="sm" href="#" download>
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M9.5 2H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.5L9.5 2Z"/>
-                  <path d="M9.5 2v3.5H13M5.5 8.5h5M5.5 11h3.5"/>
-                </svg>
-                <span>Export .md</span>
-              </a>
-
-              <div class="overflow-wrap" id="scan-overflow">
-                <button type="button" id="scan-overflow-btn" class="b3-btn b3-btn-raised" data-size="sm" data-icon aria-haspopup="menu" aria-expanded="false" aria-label="More audit actions" title="More actions">
-                  <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                    <circle cx="3.5" cy="8" r="1.25"/>
-                    <circle cx="8" cy="8" r="1.25"/>
-                    <circle cx="12.5" cy="8" r="1.25"/>
-                  </svg>
-                </button>
-                <div class="overflow-menu is-hidden" id="scan-overflow-menu" role="menu">
-                  <button type="button" class="overflow-item" id="edit-manifest-btn" role="menuitem">
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M11.3 2.7a1.6 1.6 0 0 1 2.2 2.2L5.5 12.9l-3 .8.8-3 8-8Z"/>
-                    </svg>
-                    <span>Edit manifest &amp; re-run</span>
-                  </button>
-                  <div class="overflow-divider" role="separator"></div>
-                  <button type="button" class="overflow-item is-danger" id="delete-scan-btn" role="menuitem">
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M2.5 4.5h11M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M4.5 4.5l.6 8.5a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.5"/>
-                    </svg>
-                    <span>Delete audit</span>
-                  </button>
-                </div>
-              </div>
             </div>
 
             <!-- Composer / Routine back action -->
@@ -207,7 +220,7 @@
                   type="url"
                   id="repo-url-input"
                   name="repo_url"
-                  class="b3-sunken text-input"
+                  class="b3-input b3-sunken text-input"
                   placeholder="https://github.com/owner/repo"
                 >
                 <p class="field-hint">
@@ -218,7 +231,7 @@
               <div class="composer-controls">
                 <div class="control-inline">
                   <label for="ecosystem-select" class="field-label">Ecosystem</label>
-                  <select id="ecosystem-select" name="ecosystem" class="b3-sunken select-input">
+                  <select id="ecosystem-select" name="ecosystem" class="b3-select b3-sunken select-input">
                     <option value="auto">Auto-detect</option>
                     <option value="npm">npm (package.json)</option>
                     <option value="pypi">PyPI (requirements.txt / pyproject.toml)</option>
@@ -281,14 +294,14 @@
                 <span class="kpi-denom">/ 100</span>
                 <span id="kpi-severity-badge" class="b3-pill" data-tone="success">Clean</span>
               </div>
-              <div class="kpi-sub" id="kpi-target-meta">0 packages</div>
+              <div class="kpi-sub tabular-nums" id="kpi-target-meta">0 packages</div>
             </div>
 
             <div class="kpi-cell">
               <div class="b3-label">Vulnerabilities</div>
               <div class="b3-kpi" id="kpi-cves-total">0 CVEs</div>
               <div class="sev-bar" id="sev-bar" role="group" aria-label="Filter by severity"></div>
-              <div class="kpi-sub" id="sev-counts">0 Clean</div>
+              <div class="kpi-sub tabular-nums" id="sev-counts">0 Clean</div>
             </div>
 
             <div class="kpi-cell">
@@ -310,26 +323,26 @@
           <!-- SBOM Diff Banner (appears when previous scan exists) -->
           <div class="diff-banner is-hidden" id="sbom-diff-banner"></div>
 
-          <!-- Unified OvCard for Risk Matrix, Sandbox & Findings, Remediation, Trace -->
+          <!-- Unified OvCard for Risk Matrix, Findings, Remediation, Trace -->
           <section class="b3-card main-card" data-kind="box" aria-label="Audit details">
             <div class="b3-panel-head main-card-head">
-              <div class="b3-tabs" role="tablist" aria-label="Audit views">
-                <button type="button" class="active" data-view="matrix" role="tab" aria-selected="true">
+              <div class="b3-tabs" role="tablist" aria-label="Audit views" id="audit-view-tabs">
+                <button type="button" class="active" data-view="matrix" role="tab" aria-selected="true" tabindex="0">
                   Risk matrix
                 </button>
-                <button type="button" data-view="sandbox" role="tab" aria-selected="false">
-                  Sandbox &amp; findings
+                <button type="button" data-view="sandbox" role="tab" aria-selected="false" tabindex="-1">
+                  Findings
                 </button>
-                <button type="button" data-view="report" role="tab" aria-selected="false">
+                <button type="button" data-view="report" role="tab" aria-selected="false" tabindex="-1">
                   Remediation
                 </button>
-                <button type="button" data-view="trace" role="tab" aria-selected="false">
+                <button type="button" data-view="trace" role="tab" aria-selected="false" tabindex="-1">
                   Trace
                 </button>
               </div>
 
               <div class="matrix-filters" id="matrix-filters">
-                <select id="severity-filter-select" class="b3-sunken filter-select" aria-label="Filter by severity">
+                <select id="severity-filter-select" class="b3-select b3-sunken filter-select" data-size="sm" aria-label="Filter by severity">
                   <option value="all">All severities</option>
                   <option value="critical">Critical</option>
                   <option value="high">High</option>
@@ -337,22 +350,18 @@
                   <option value="low">Low</option>
                   <option value="clean">Clean</option>
                 </select>
-                <select id="relation-filter" class="b3-sunken filter-select" aria-label="Filter by dependency relation">
-                  <option value="all">All deps</option>
-                  <option value="DIRECT">Direct only</option>
-                  <option value="INDIRECT">Transitive only</option>
-                </select>
                 <input
                   type="search"
                   id="pkg-search-input"
-                  class="b3-sunken filter-search"
-                  placeholder="Filter packages, CVEs…"
+                  class="b3-input b3-sunken filter-search"
+                  data-size="sm"
+                  placeholder="Filter packages…"
                   aria-label="Filter dependencies"
                 >
               </div>
             </div>
 
-            <!-- View 1: Risk Matrix -->
+            <!-- View 1: Risk Matrix (Single colored pill per row: Risk) -->
             <div class="view-pane" id="view-matrix">
               <div id="table-sort-status" class="sr-only" role="status"></div>
               <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="dep-table-caption">
@@ -387,8 +396,8 @@
                           License <span class="sort-icon" aria-hidden="true"></span>
                         </button>
                       </th>
-                      <th scope="col">Sandbox check</th>
-                      <th scope="col" data-type="number" aria-sort="descending">
+                      <th scope="col" class="col-sandbox">Sandbox</th>
+                      <th scope="col" data-type="number" aria-sort="descending" class="col-risk">
                         <button type="button" commandfor="dep-table" command="--sort" aria-description="Sortable">
                           Risk <span class="sort-icon" aria-hidden="true"></span>
                         </button>
@@ -403,7 +412,7 @@
               </div>
             </div>
 
-            <!-- View 2: Sandbox & Findings -->
+            <!-- View 2: Findings -->
             <div class="view-pane is-hidden" id="view-sandbox">
               <div class="b3-card-body pane-stack">
                 <div class="subhead-row">
@@ -469,7 +478,7 @@
                 <div class="routine-fields">
                   <label>
                     <span class="field-label">Ecosystem</span>
-                    <select id="routine-system" class="b3-sunken select-input">
+                    <select id="routine-system" class="b3-select b3-sunken select-input">
                       <option value="npm">npm</option>
                       <option value="pypi">pypi</option>
                       <option value="cargo">cargo</option>
@@ -479,15 +488,15 @@
                   </label>
                   <label>
                     <span class="field-label">Package</span>
-                    <input id="routine-pkg" class="b3-sunken text-input mono" value="lodash" required>
+                    <input id="routine-pkg" class="b3-input b3-sunken text-input mono" value="lodash" required>
                   </label>
                   <label>
                     <span class="field-label">Version</span>
-                    <input id="routine-ver" class="b3-sunken text-input mono" value="4.17.15" required>
+                    <input id="routine-ver" class="b3-input b3-sunken text-input mono" value="4.17.15" required>
                   </label>
                   <label>
                     <span class="field-label">Repository</span>
-                    <input id="routine-proj" class="b3-sunken text-input mono" value="github.com/lodash/lodash" required>
+                    <input id="routine-proj" class="b3-input b3-sunken text-input mono" value="github.com/lodash/lodash" required>
                   </label>
                 </div>
                 <div>
