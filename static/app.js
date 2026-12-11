@@ -177,17 +177,18 @@
   // --- Theme Management (reflects <meta name="color-scheme"> cleanly) ---
 
   function applyTheme(theme) {
+    const next = theme === "dark" ? "dark" : "light";
     const meta = document.querySelector('meta[name="color-scheme"]');
-    if (meta) meta.content = theme;
-    document.documentElement.dataset.theme = theme;
-    el.themeToggleLabel.textContent = theme === "dark" ? "Light Mode" : "Dark Mode";
+    if (meta) meta.content = next;
+    document.documentElement.dataset.theme = next;
+    el.themeToggleLabel.textContent = next === "dark" ? "Light Mode" : "Dark Mode";
   }
 
   function initTheme() {
-    const current = document.documentElement.dataset.theme || "dark";
+    const current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
     applyTheme(current);
     el.themeToggleBtn.addEventListener("click", () => {
-      const next = (document.documentElement.dataset.theme || "dark") === "dark" ? "light" : "dark";
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
       applyTheme(next);
       try {
         localStorage.setItem("sentinel-color-scheme", next);

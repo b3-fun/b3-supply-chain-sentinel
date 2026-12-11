@@ -286,6 +286,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def serve_index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html", media_type="text/html; charset=utf-8")
 
+    @app.get("/b3iq-ui.css", include_in_schema=False)
+    async def serve_b3iq_ui() -> FileResponse:
+        return FileResponse(STATIC_DIR / "b3iq-ui.css", media_type="text/css; charset=utf-8")
+
     @app.get("/styles.css", include_in_schema=False)
     async def serve_styles() -> FileResponse:
         return FileResponse(STATIC_DIR / "styles.css", media_type="text/css; charset=utf-8")
