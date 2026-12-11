@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script>
+    try {
+      const saved = localStorage.getItem("sentinel-color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+        document.documentElement.dataset.theme = saved;
+      } else {
+        document.documentElement.dataset.theme = "dark";
+      }
+    } catch (_err) {
+      document.documentElement.dataset.theme = "dark";
+    }
+  </script>
+  <title>B3 Supply Chain Sentinel — OSS Dependency, CVE &amp; Firecracker Auditor</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Rail: Brand + SQLite Scan History -->
+    <aside class="rail" aria-label="Scan history and navigation">
+      <div class="rail-header">
+        <div class="brand-lockup">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <rect x="2" y="2" width="20" height="20" rx="4" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M12 5.5L17.5 8.2V12.4C17.5 15.6 15.1 17.9 12 19C8.9 17.9 6.5 15.6 6.5 12.4V8.2L12 5.5Z" stroke="currentColor" stroke-width="1.7"/>
+              <circle cx="12" cy="12" r="2" fill="currentColor"/>
+            </svg>
+          </span>
+          <div>
+            <div class="brand-eyebrow">B3IQ SECURITY</div>
+            <h1 class="brand-title">Supply Chain Sentinel</h1>
+          </div>
+        </div>
+        <button type="button" id="new-scan-btn" class="btn btn-primary btn-sm" title="Start new audit">
+          + New Audit
+        </button>
+      </div>
+
+      <div class="rail-meta">
+        <span class="status-pill" id="runtime-pill">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="runtime-label">Checking gateway…</span>
+        </span>
+      </div>
+
+      <div class="rail-section-head">
+        <span class="eyebrow">Persisted Scans</span>
+        <span class="mono muted" id="history-count">0</span>
+      </div>
+
+      <nav class="history-list" id="history-list" aria-label="Saved dependency scans">
+        <div class="empty-rail">No scans saved yet. Pick a preset or paste a manifest to start.</div>
+      </nav>
+
+      <div class="rail-footer">
+        <div class="rail-specs mono">
+          <div>PACK <span>io.b3os/deps-dev</span></div>
+          <div>SANDBOX <span>base · egress:deny</span></div>
+          <div>KEYS <span>0 external secrets</span></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Operational Surface -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="eyebrow">AUTONOMOUS OSS DEPENDENCY &amp; SBOM AUDITOR</div>
+          <div class="topbar-subtitle" id="active-target-subtitle">
+            Keyless deps.dev CVE intelligence + OpenSSF Scorecards + isolated Firecracker static inspection
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="open-routine-tab-btn">
+            Watch Routine
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="theme-toggle-btn" aria-label="Toggle color theme">
+            <span id="theme-toggle-label">Light Mode</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <!-- Composer Panel -->
+        <section class="panel composer-panel" id="composer-section" aria-labelledby="composer-heading">
+          <div class="panel-head">
+            <div>
+              <h2 id="composer-heading" class="panel-title">Audit Target</h2>
+              <p class="panel-desc">
+                Paste or drop <code>package.json</code>, <code>requirements.txt</code>, <code>pyproject.toml</code>, or <code>Cargo.toml</code> — or enter any public GitHub repository URL.
+              </p>
+            </div>
+            <div class="segmented" role="tablist" aria-label="Input mode">
+              <button type="button" class="seg-btn is-active" id="mode-manifest-btn" role="tab" aria-selected="true">
+                Manifest Paste / File
+              </button>
+              <button type="button" class="seg-btn" id="mode-repo-btn" role="tab" aria-selected="false">
+                GitHub Repo URL
+              </button>
+            </div>
+          </div>
+
+          <div class="preset-bar" aria-label="One-click ecosystem presets">
+            <span class="eyebrow">1-Click Presets</span>
+            <div class="preset-chips" id="preset-chips"></div>
+          </div>
+
+          <form id="scan-form" class="composer-form">
+            <div id="manifest-input-group" class="input-group">
+              <div class="field-row">
+                <label for="manifest-textarea" class="field-label">Manifest contents</label>
+                <div class="field-actions">
+                  <label class="file-upload-btn" for="manifest-file-input">Upload file…</label>
+                  <input type="file" id="manifest-file-input" accept=".json,.txt,.toml" class="sr-only">
+                  <button type="button" id="clear-manifest-btn" class="link-btn">Clear</button>
+                </div>
+              </div>
+              <textarea
+                id="manifest-textarea"
+                name="manifest_text"
+                class="code-textarea mono"
+                rows="8"
+                spellcheck="false"
+                placeholder='Paste package.json, requirements.txt, pyproject.toml, or Cargo.toml here…'
+              ></textarea>
+            </div>
+
+            <div id="repo-input-group" class="input-group is-hidden">
+              <label for="repo-url-input" class="field-label">Public GitHub Repository URL</label>
+              <input
+                type="url"
+                id="repo-url-input"
+                name="repo_url"
+                class="text-input mono"
+                placeholder="https://github.com/owner/repo"
+              >
+              <p class="field-hint">
+                Fetched through B3IQ Vision (<code>POST /v1/vision/scrape</code>) while this service stays under <code>egress: deny</code>.
+              </p>
+            </div>
+
+            <div class="composer-controls">
+              <div class="control-inline">
+                <label for="ecosystem-select" class="field-label">Ecosystem</label>
+                <select id="ecosystem-select" name="ecosystem" class="select-input">
+                  <option value="auto">Auto-detect</option>
+                  <option value="npm">npm (package.json)</option>
+                  <option value="pypi">PyPI (requirements.txt / pyproject.toml)</option>
+                  <option value="cargo">Cargo (Cargo.toml)</option>
+                </select>
+              </div>
+
+              <label class="checkbox-label">
+                <input type="checkbox" id="deep-sandbox-checkbox" checked>
+                <span>Deep Firecracker sandbox static audit (<code>template: base</code>, <code>egress: deny</code>, 0 secrets)</span>
+              </label>
+
+              <div class="submit-wrap">
+                <span class="kbd-hint mono" aria-hidden="true">⌘/Ctrl + Enter</span>
+                <button type="submit" id="run-scan-btn" class="btn btn-primary">
+                  Run Security Audit
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <div id="form-error" class="alert-banner is-error is-hidden" role="alert"></div>
+        </section>
+
+        <!-- Live Streaming Pipeline Timeline -->
+        <section class="panel timeline-panel is-hidden" id="timeline-section" aria-live="polite">
+          <div class="panel-head">
+            <div class="timeline-title-wrap">
+              <span class="pulse-dot" id="timeline-dot" aria-hidden="true"></span>
+              <h2 class="panel-title" id="timeline-heading">Live Audit Stream</h2>
+            </div>
+            <span class="mono muted" id="timeline-scan-id"></span>
+          </div>
+          <ol class="stage-rail" id="stage-rail">
+            <li data-stage="parsed"><span>1</span>Parse</li>
+            <li data-stage="deps_dev_packages"><span>2</span>deps.dev</li>
+            <li data-stage="deps_dev_transitive"><span>3</span>Transitive</li>
+            <li data-stage="deps_dev_advisories"><span>4</span>CVEs</li>
+            <li data-stage="deps_dev_scorecards"><span>5</span>Scorecards</li>
+            <li data-stage="sandbox_audit"><span>6</span>Firecracker</li>
+            <li data-stage="synthesize"><span>7</span>Synthesis</li>
+          </ol>
+          <div class="live-log mono" id="live-log"></div>
+        </section>
+
+        <!-- Audit Results Surface -->
+        <section class="results-wrap is-hidden" id="results-section" aria-label="Scan results">
+          <!-- KPI Strip -->
+          <div class="kpi-grid">
+            <div class="kpi-tile kpi-risk">
+              <div class="risk-gauge-wrap">
+                <svg class="risk-gauge" viewBox="0 0 88 88" width="84" height="84" aria-hidden="true">
+                  <circle class="gauge-track" cx="44" cy="44" r="36" fill="none" stroke-width="7"/>
+                  <circle class="gauge-arc" id="risk-gauge-arc" cx="44" cy="44" r="36" fill="none" stroke-width="7" stroke-linecap="butt" stroke-dasharray="226.19" stroke-dashoffset="226.19"/>
+                </svg>
+                <div class="risk-gauge-center">
+                  <span class="risk-number mono" id="kpi-risk-score">0</span>
+                  <span class="risk-denom mono">/100</span>
+                </div>
+              </div>
+              <div class="kpi-risk-meta">
+                <div class="eyebrow">OVERALL RISK</div>
+                <div id="kpi-severity-badge" class="sev-badge sev-clean">CLEAN</div>
+                <div class="kpi-sub mono" id="kpi-target-meta"></div>
+              </div>
+            </div>
+
+            <div class="kpi-tile">
+              <div class="eyebrow">SEVERITY BREAKDOWN</div>
+              <div class="sev-bar" id="sev-bar" role="group" aria-label="Filter by severity"></div>
+              <div class="sev-counts mono" id="sev-counts"></div>
+            </div>
+
+            <div class="kpi-tile">
+              <div class="eyebrow">AVG OPENSSF SCORECARD</div>
+              <div class="kpi-value mono" id="kpi-scorecard">—</div>
+              <div class="kpi-sub" id="kpi-scorecard-sub">Source repository security posture</div>
+            </div>
+
+            <div class="kpi-tile">
+              <div class="eyebrow">DEPENDENCIES &amp; CVES</div>
+              <div class="kpi-value mono" id="kpi-deps-total">0</div>
+              <div class="kpi-sub mono" id="kpi-deps-sub">0 direct · 0 transitive · 0 CVEs</div>
+            </div>
+
+            <div class="kpi-tile">
+              <div class="eyebrow">WARDCELL / FIRECRACKER</div>
+              <div class="kpi-value mono" id="kpi-sandbox-findings">0 findings</div>
+              <div class="kpi-sub mono" id="kpi-sandbox-sub">egress: deny · 0 secrets</div>
+            </div>
+          </div>
+
+          <!-- SBOM Diff Banner (appears when previous scan exists in SQLite) -->
+          <div class="diff-banner is-hidden" id="sbom-diff-banner"></div>
+
+          <!-- Export + View Tabs Bar -->
+          <div class="results-toolbar">
+            <div class="segmented" role="tablist" aria-label="Audit views">
+              <button type="button" class="seg-btn is-active" data-view="matrix" role="tab" aria-selected="true">
+                Risk Matrix
+              </button>
+              <button type="button" class="seg-btn" data-view="report" role="tab" aria-selected="false">
+                Executive Report &amp; Diff
+              </button>
+              <button type="button" class="seg-btn" data-view="sandbox" role="tab" aria-selected="false">
+                Firecracker Audit &amp; Trace
+              </button>
+              <button type="button" class="seg-btn" data-view="routine" role="tab" aria-selected="false">
+                Watch Routine
+              </button>
+            </div>
+
+            <div class="export-actions">
+              <a id="download-sbom-link" class="btn btn-ghost btn-sm" href="#" download>
+                Download SBOM JSON
+              </a>
+              <a id="download-md-link" class="btn btn-ghost btn-sm" href="#" download>
+                Export Markdown
+              </a>
+              <button type="button" id="delete-scan-btn" class="btn btn-danger-soft btn-sm">
+                Delete Scan
+              </button>
+            </div>
+          </div>
+
+          <!-- View 1: Filterable & Sortable Dependency Risk Matrix -->
+          <div class="view-pane" id="view-matrix">
+            <div class="panel matrix-panel">
+              <div class="matrix-controls">
+                <div class="filter-pills" id="severity-filter-pills" role="group" aria-label="Severity filter">
+                  <button type="button" class="pill-btn is-active" data-sev="all">All</button>
+                  <button type="button" class="pill-btn" data-sev="critical">Critical</button>
+                  <button type="button" class="pill-btn" data-sev="high">High</button>
+                  <button type="button" class="pill-btn" data-sev="medium">Medium</button>
+                  <button type="button" class="pill-btn" data-sev="low">Low</button>
+                  <button type="button" class="pill-btn" data-sev="clean">Clean</button>
+                </div>
+
+                <div class="matrix-right-filters">
+                  <select id="relation-filter" class="select-input select-sm" aria-label="Filter by dependency relation">
+                    <option value="all">Direct + Transitive</option>
+                    <option value="DIRECT">Direct only</option>
+                    <option value="INDIRECT">Transitive only</option>
+                  </select>
+                  <input
+                    type="search"
+                    id="pkg-search-input"
+                    class="text-input search-sm mono"
+                    placeholder="Filter packages, CVEs, licenses… (/)"
+                    aria-label="Filter dependencies"
+                  >
+                </div>
+              </div>
+
+              <div id="table-sort-status" class="sr-only" role="status"></div>
+
+              <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="dep-table-caption">
+                <table id="dep-table" class="risk-table">
+                  <caption id="dep-table-caption" class="sr-only">
+                    Audited dependencies with version drift, CVE advisories, OpenSSF Scorecard, licenses, and sandbox checks
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" data-type="text">
+                        <button type="button" commandfor="dep-table" command="--sort" aria-description="Sortable">
+                          Package <span class="sort-icon" aria-hidden="true"></span>
+                        </button>
+                      </th>
+                      <th scope="col" data-type="text">
+                        <button type="button" commandfor="dep-table" command="--sort" aria-description="Sortable">
+                          Current → Latest <span class="sort-icon" aria-hidden="true"></span>
+                        </button>
+                      </th>
+                      <th scope="col" data-type="number">
+                        <button type="button" commandfor="dep-table" command="--sort" aria-description="Sortable">
+                          Advisories / CVEs <span class="sort-icon" aria-hidden="true"></span>
+                        </button>
+                      </th>
+                      <th scope="col" data-type="number">
+                        <button type="button" commandfor="dep-table" command="--sort" aria-description="Sortable">
+                          Scorecard <span class="sort-icon" aria-hidden="true"></span>
+                        </button>
+                      </th>
+                      <th scope="col" data-type="text">
+                        <button type="button" commandfor="dep-table" command="--sort" aria-description="Sortable">
+                          License <span class="sort-icon" aria-hidden="true"></span>
+                        </button>
+                      </th>
+                      <th scope="col">Sandbox Check</th>
+                      <th scope="col" data-type="number" aria-sort="descending">
+                        <button type="button" commandfor="dep-table" command="--sort" aria-description="Sortable">
+                          Risk <span class="sort-icon" aria-hidden="true"></span>
+                        </button>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody id="dep-table-body"></tbody>
+                </table>
+              </div>
+              <div id="matrix-empty-state" class="empty-table is-hidden">
+                No dependencies match the current filter criteria.
+              </div>
+            </div>
+          </div>
+
+          <!-- View 2: Executive Report & Upgrade Diff -->
+          <div class="view-pane is-hidden" id="view-report">
+            <div class="split-grid">
+              <section class="panel">
+                <div class="panel-head">
+                  <div>
+                    <div class="eyebrow">SYNTHESIZED BY B3IQ/DEFAULT</div>
+                    <h3 class="panel-title">Executive SBOM Risk Brief</h3>
+                  </div>
+                </div>
+                <div id="synthesis-error-banner" class="alert-banner is-warn is-hidden"></div>
+                <article id="executive-report-body" class="prose-body"></article>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head">
+                  <div>
+                    <div class="eyebrow">COPYABLE REMEDIATION</div>
+                    <h3 class="panel-title">Recommended Manifest Upgrade Diff</h3>
+                  </div>
+                  <button type="button" id="copy-diff-btn" class="btn btn-ghost btn-sm">Copy Diff</button>
+                </div>
+                <pre id="upgrade-diff-pre" class="diff-code mono"></pre>
+              </section>
+            </div>
+          </div>
+
+          <!-- View 3: Isolated Firecracker Sandbox & API Trace -->
+          <div class="view-pane is-hidden" id="view-sandbox">
+            <div class="split-grid">
+              <section class="panel">
+                <div class="panel-head">
+                  <div>
+                    <div class="eyebrow">ISOLATED STATIC EXECUTION</div>
+                    <h3 class="panel-title">Firecracker Sandbox Audit</h3>
+                  </div>
+                  <span class="mono muted" id="sandbox-meta-badge"></span>
+                </div>
+                <div id="sandbox-provenance" class="provenance-grid mono"></div>
+                <div id="sandbox-findings-list" class="findings-stack"></div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head">
+                  <div>
+                    <div class="eyebrow">B3IQ PLATFORM TELEMETRY</div>
+                    <h3 class="panel-title">Gateway Call Trace</h3>
+                  </div>
+                  <span class="mono muted" id="trace-count-badge">0 calls</span>
+                </div>
+                <div class="trace-list mono" id="trace-list"></div>
+              </section>
+            </div>
+          </div>
+
+          <!-- View 4: Scheduled Watch Routine -->
+          <div class="view-pane is-hidden" id="view-routine">
+            <div class="split-grid">
+              <section class="panel">
+                <div class="panel-head">
+                  <div>
+                    <div class="eyebrow">SCHEDULED MONITORING · 07:00 UTC DAILY</div>
+                    <h3 class="panel-title">Watch Routine (<code>routines/watch-deps.yaml</code>)</h3>
+                  </div>
+                </div>
+                <p class="panel-desc">
+                  Runs keyless <code>io.b3os/deps-dev</code> checks on a cron schedule or trigger an on-demand check via <code>POST /v1/routines/watch-deps/runs</code>.
+                </p>
+                <form id="routine-run-form" class="routine-form">
+                  <div class="routine-fields">
+                    <label>
+                      <span class="field-label">Ecosystem</span>
+                      <select id="routine-system" class="select-input">
+                        <option value="npm">npm</option>
+                        <option value="pypi">pypi</option>
+                        <option value="cargo">cargo</option>
+                        <option value="go">go</option>
+                        <option value="maven">maven</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span class="field-label">Package</span>
+                      <input id="routine-pkg" class="text-input mono" value="lodash" required>
+                    </label>
+                    <label>
+                      <span class="field-label">Version</span>
+                      <input id="routine-ver" class="text-input mono" value="4.17.15" required>
+                    </label>
+                    <label>
+                      <span class="field-label">Project Repo</span>
+                      <input id="routine-proj" class="text-input mono" value="github.com/lodash/lodash" required>
+                    </label>
+                  </div>
+                  <button type="submit" id="routine-run-btn" class="btn btn-primary btn-sm">
+                    Trigger watch-deps Routine
+                  </button>
+                </form>
+                <div id="routine-run-status" class="alert-banner is-hidden"></div>
+                <div class="eyebrow" style="margin-top: 16px;">Recent Routine Runs (SQLite)</div>
+                <div id="routine-runs-list" class="trace-list mono"></div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head">
+                  <div>
+                    <div class="eyebrow">DEPLOYED DEFINITION</div>
+                    <h3 class="panel-title">routines/watch-deps.yaml</h3>
+                  </div>
+                </div>
+                <pre id="routine-yaml-pre" class="code-block mono"></pre>
+              </section>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Native Modal Dialog: Advisory, OpenSSF Scorecard & Remediation Drawer -->
+  <dialog id="detail-dialog" class="detail-dialog" closedby="any" aria-labelledby="detail-dialog-title">
+    <div class="dialog-head">
+      <div>
+        <div class="eyebrow" id="detail-dialog-eyebrow">PACKAGE INTELLIGENCE</div>
+        <h1 id="detail-dialog-title" class="dialog-title mono"></h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="btn btn-ghost btn-sm" autofocus aria-label="Close package details">
+          Close (Esc)
+        </button>
+      </form>
+    </div>
+    <div id="detail-dialog-body" class="dialog-body"></div>
+  </dialog>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+name: watch-deps
+description: Scheduled keyless dependency advisory, deprecation, and OpenSSF Scorecard check via io.b3os/deps-dev.
+inputs:
+  type: object
+  additionalProperties: false
+  properties:
+    system:
+      type: string
+      enum:
+        - npm
+        - pypi
+        - cargo
+        - go
+        - maven
+      default: npm
+    package_name:
+      type: string
+      default: lodash
+    version:
+      type: string
+      default: 4.17.15
+    project:
+      type: string
+      default: github.com/lodash/lodash
+triggers:
+  - type: cron
+    id: daily_advisory_watch
+    cron: "0 0 7 * * *"
+    tz: UTC
+    catch_up: latest
+    overlap: skip
+    with:
+      system: npm
+      package_name: lodash
+      version: 4.17.15
+      project: github.com/lodash/lodash
+defaults:
+  durability: ephemeral
+  timeout_ms: 30000
+steps:
+  - id: package_info
+    name: Fetch latest package metadata and default version
+    uses: io.b3os/deps-dev/get-package@1.0.0
+    with:
+      system: ${{ inputs.system }}
+      name: ${{ inputs.package_name }}
+      limit: 5
+  - id: version_info
+    name: Fetch pinned version advisories, licenses, and deprecation status
+    uses: io.b3os/deps-dev/get-version@1.0.0
+    with:
+      system: ${{ inputs.system }}
+      name: ${{ inputs.package_name }}
+      version: ${{ inputs.version }}
+  - id: project_scorecard
+    name: Fetch repository OpenSSF Scorecard and maintainer metrics
+    uses: io.b3os/deps-dev/get-project@1.0.0
+    with:
+      project: ${{ inputs.project }}
+output:
+  system: ${{ inputs.system }}
+  package: ${{ inputs.package_name }}
+  checked_version: ${{ inputs.version }}
+  latest_version: ${{ steps.package_info.outputs.default_version }}
+  is_deprecated: ${{ steps.version_info.outputs.is_deprecated }}
+  advisories: ${{ steps.version_info.outputs.advisories }}
+  licenses: ${{ steps.version_info.outputs.licenses }}
+  scorecard_score: ${{ steps.project_scorecard.outputs.scorecard_score }}
+  scorecard_date: ${{ steps.project_scorecard.outputs.scorecard_date }}

@@ -1,0 +1,98 @@
+version: 1
+name: b3-supply-chain-sentinel
+description: Autonomous OSS dependency, CVE, OpenSSF Scorecard, and Firecracker-isolated manifest security auditor powered by keyless io.b3os/deps-dev and b3iq/default.
+
+infer:
+  models:
+    - id: b3iq/default
+      kind: chat
+
+actions:
+  packs:
+    - id: io.b3os/deps-dev
+
+routines:
+  - file: routines/watch-deps.yaml
+
+sandboxes:
+  - name: inspector
+    template: base
+    vcpu: 1
+    memory_mib: 512
+
+volumes:
+  scans:
+    size_gib: 1
+    description: SQLite scan history, SBOM snapshots, and CVE alerts
+
+services:
+  - name: sentinel
+    description: Supply Chain Sentinel API and security operations web UI for SBOM risk auditing, transitive CVE discovery, and Firecracker sandbox static inspection.
+    build:
+      template: base
+      lockfiles:
+        - requirements.txt
+      install: python3 -m venv .venv && .venv/bin/pip install --no-cache-dir --prefer-binary -r requirements.txt
+      egress:
+        mode: allowlist
+        allow:
+          - pypi.org
+          - files.pythonhosted.org
+      timeout_s: 900
+    command:
+      - .venv/bin/uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "1"
+    mounts:
+      - volume: scans
+        path: /data
+    env:
+      DATA_DIR: /data
+      B3IQ_MODEL: b3iq/default
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - port: 8000
+        access: public
+    readiness:
+      http:
+        port: 8000
+        path: /healthz
+      timeout_s: 120
+    vcpu: 2
+    memory_mib: 2048
+    uses:
+      - model/b3iq/default
+      - vision
+      - pack/io.b3os/deps-dev
+      - routine/watch-deps
+      - sandbox/inspector
+    grant:
+      spend_cap_usd: 25
+    egress:
+      mode: deny
+    restart: on-failure
+    drain_s: 30
+
+evals:
+  - name: sbom-triage
+    description: Verifies deterministic manifest parsing, CVSS and OpenSSF Scorecard risk scoring, lifecycle hook detection, typosquat checks, license flags, and SBOM diff triage.
+    service: sentinel
+    cases: evals/cases.jsonl
+    call:
+      port: 8000
+      method: POST
+      path: /api/eval
+    scorers:
+      - name: risk-score-accuracy
+        field: $.risk_score
+        numeric:
+          expected: $.expected.risk_score
+          tolerance: 1.0
+      - name: severity-tier
+        field: $.severity
+        equals: $.expected.severity
