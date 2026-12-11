@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import asyncio
+import base64
 import time
+import zlib
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -10,12 +15,52 @@ import httpx
 from app.config import Settings
 
 DEFAULT_ACTION_MAJOR = "1"
+RETRYABLE_STATUSES = {429, 503}
+MAX_RETRY_AFTER_S = 6.0
 NON_ROUTE_404_CODES = {
     "action_not_found",
     "pack_not_found",
     "resource_not_found",
     "not_found",
 }
+
+
+def _parse_retry_after(header_value: str | None) -> float | None:
+    if not header_value:
+        return None
+    raw = header_value.strip()
+    if not raw:
+        return None
+    try:
+        return max(0.0, min(float(raw), MAX_RETRY_AFTER_S))
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = (dt - datetime.now(timezone.utc)).total_seconds()
+        return max(0.0, min(delta, MAX_RETRY_AFTER_S))
+    except (TypeError, ValueError):
+        return None
+
+
+def _format_transient_error(status: int, code: str, detail: str) -> str:
+    code_l = (code or "").lower()
+    detail_l = (detail or "").lower()
+    if status == 429 and (code_l == "concurrency_limited" or "concurrency" in detail_l):
+        return (
+            "Sandbox concurrency limit reached after retries — another run is currently active. "
+            f"Please retry once active runs finish. ({detail})"
+        )
+    if status == 429:
+        return f"B3IQ rate limit reached after retries. Please wait a moment and retry. ({detail})"
+    if status == 503 and (code_l == "node_unavailable" or "node_unavailable" in detail_l):
+        return (
+            "B3IQ sandbox node temporarily unavailable after retries. "
+            f"Please retry in a moment. ({detail})"
+        )
+    return detail
 
 
 class B3IQError(Exception):
@@ -153,34 +198,51 @@ class B3IQClient:
         content_type: str | None = "application/json",
         timeout_s: float | None = None,
         require_bearer_placeholder: bool = False,
+        retry_on_503: bool = True,
     ) -> Any:
         headers = self._headers(
             content_type=content_type,
             require_bearer_placeholder=require_bearer_placeholder,
         )
-        try:
-            response = await self._client.request(
-                method,
-                path,
-                json=json_body if raw_body is None else None,
-                content=raw_body,
-                headers=headers,
-                timeout=timeout_s or self.settings.request_timeout_s,
-            )
-        except httpx.TimeoutException as exc:
-            raise B3IQError(504, "upstream_timeout", f"B3IQ request timed out: {exc}", path) from exc
-        except httpx.HTTPError as exc:
-            raise B3IQError(
-                502,
-                "upstream_unreachable",
-                f"Failed to reach B3IQ API at {self.base_url}: {exc}",
-                path,
-            ) from exc
+        retry_delays = self.settings.retry_delays
+        max_attempts = 1 + len(retry_delays)
+        response: httpx.Response | None = None
 
-        if response.status_code >= 400:
-            code, detail = _extract_error(response)
-            raise B3IQError(response.status_code, code, detail, path)
+        for attempt in range(max_attempts):
+            try:
+                response = await self._client.request(
+                    method,
+                    path,
+                    json=json_body if raw_body is None else None,
+                    content=raw_body,
+                    headers=headers,
+                    timeout=timeout_s or self.settings.request_timeout_s,
+                )
+            except httpx.TimeoutException as exc:
+                raise B3IQError(504, "upstream_timeout", f"B3IQ request timed out: {exc}", path) from exc
+            except httpx.HTTPError as exc:
+                raise B3IQError(
+                    502,
+                    "upstream_unreachable",
+                    f"Failed to reach B3IQ API at {self.base_url}: {exc}",
+                    path,
+                ) from exc
 
+            retryable = RETRYABLE_STATUSES if retry_on_503 else {429}
+            if response.status_code in retryable and attempt < len(retry_delays):
+                base_delay = retry_delays[attempt]
+                if base_delay > 0:
+                    retry_after = _parse_retry_after(response.headers.get("Retry-After"))
+                    await asyncio.sleep(retry_after if retry_after is not None else base_delay)
+                continue
+
+            if response.status_code >= 400:
+                code, detail = _extract_error(response)
+                detail = _format_transient_error(response.status_code, code, detail)
+                raise B3IQError(response.status_code, code, detail, path)
+            break
+
+        assert response is not None
         if not response.content:
             return {}
         try:
@@ -303,15 +365,20 @@ class B3IQClient:
         )
 
     async def inspector_tags(self) -> dict[str, str]:
-        tags: dict[str, str] = {"b3os.item": "sandbox/inspector"}
+        tags: dict[str, str] = {
+            "b3iq.item": "sandbox/inspector",
+            "b3iq.app": self.settings.app_name,
+        }
         if not self.settings.sandbox_id:
             return tags
         tags["head"] = self.settings.sandbox_id
         try:
             info = await self.get_sandbox(self.settings.sandbox_id)
             meta = info.get("metadata") if isinstance(info, dict) else None
-            if isinstance(meta, dict) and isinstance(meta.get("b3os.app"), str):
-                tags["b3os.app"] = meta["b3os.app"]
+            if isinstance(meta, dict):
+                app_tag = meta.get("b3iq.app") or meta.get("b3os.app")
+                if isinstance(app_tag, str) and app_tag.strip():
+                    tags["b3iq.app"] = app_tag.strip()
         except B3IQError:
             pass
         return tags
@@ -339,13 +406,68 @@ class B3IQClient:
     async def write_sandbox_file(self, sandbox_id: str, path: str, content: str | bytes) -> None:
         query = urlencode({"path": path, "mkdir": "1"})
         raw = content.encode("utf-8") if isinstance(content, str) else content
-        await self._request_json(
-            "PUT",
-            f"/v1/sandboxes/{quote(sandbox_id, safe='')}/files?{query}",
-            raw_body=raw,
-            content_type="application/octet-stream",
-            timeout_s=30.0,
+        try:
+            await self._request_json(
+                "PUT",
+                f"/v1/sandboxes/{quote(sandbox_id, safe='')}/files?{query}",
+                raw_body=raw,
+                content_type="application/octet-stream",
+                timeout_s=30.0,
+                retry_on_503=False,
+            )
+            return
+        except B3IQError as exc:
+            if exc.status != 503:
+                raise
+
+        # Fallback for upstream PUT /files 503 proxy resets (e.g. >12 KiB payloads or keep-alive drops):
+        # stream zlib+base64 chunks via POST /exec and write atomically inside the sandbox.
+        b64_payload = base64.b64encode(zlib.compress(raw, level=9)).decode("ascii")
+        chunk_size = 6000
+        chunks = [b64_payload[i : i + chunk_size] for i in range(0, len(b64_payload), chunk_size)] or [""]
+        tmp_b64 = f"{path}.b3z.b64"
+        for idx, chunk in enumerate(chunks):
+            mode = "wb" if idx == 0 else "ab"
+            writer = (
+                "import os, sys; "
+                "p = sys.argv[1]; "
+                "os.makedirs(os.path.dirname(p) or '.', exist_ok=True); "
+                f"open(p, '{mode}').write(sys.argv[2].encode('ascii'))"
+            )
+            res = await self.exec_sandbox(
+                sandbox_id,
+                ["python3", "-c", writer, tmp_b64, chunk],
+                cwd="/workspace",
+                timeout_ms=15_000,
+            )
+            if res.exit_code != 0:
+                raise B3IQError(
+                    502,
+                    "sandbox_file_write_failed",
+                    f"Fallback write chunk {idx} failed for {path}: {res.stderr[:200]}",
+                    f"/v1/sandboxes/{sandbox_id}/files",
+                )
+
+        unpack_py = (
+            "import base64, os, sys, zlib; "
+            "src, dst = sys.argv[1], sys.argv[2]; "
+            "data = zlib.decompress(base64.b64decode(open(src, 'rb').read())); "
+            "open(dst, 'wb').write(data); "
+            "os.path.exists(src) and os.unlink(src)"
         )
+        res = await self.exec_sandbox(
+            sandbox_id,
+            ["python3", "-c", unpack_py, tmp_b64, path],
+            cwd="/workspace",
+            timeout_ms=15_000,
+        )
+        if res.exit_code != 0:
+            raise B3IQError(
+                502,
+                "sandbox_file_write_failed",
+                f"Fallback unpack failed for {path}: {res.stderr[:200]}",
+                f"/v1/sandboxes/{sandbox_id}/files",
+            )
 
     async def exec_sandbox(
         self,

@@ -16,6 +16,7 @@
     }
   </script>
   <title>Supply Chain Sentinel — B3IQ Dependency &amp; SBOM Auditor</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='7' fill='%230c3eff'/%3E%3Cpath d='M14 5.5 7 8.5v5.3c0 4 2.9 7.1 7 8 4.1-.9 7-4 7-8V8.5L14 5.5Z' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='m11 14 2 2 4-4.2' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./b3iq-ui.css">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -76,6 +77,7 @@
       <main class="main-content">
         <!-- Global Notice (only shown in demo mode or gateway error) -->
         <div id="global-notice" class="alert-banner is-warn is-hidden" role="status"></div>
+        <div id="global-error" class="alert-banner is-error is-hidden" role="alert"></div>
 
         <!-- Unified B3IQ v4 Page Header (all controls exact 32px / 8px radius) -->
         <header class="page-header" id="page-header">
@@ -285,6 +287,7 @@
 
         <!-- Audit Results Surface -->
         <section class="results-wrap is-hidden" id="results-section" aria-label="Audit results">
+          <div id="failed-scan-banner" class="alert-banner is-error is-hidden" role="alert"></div>
           <!-- Unified 4-Column KPI Strip -->
           <div class="b3-strip kpi-strip" aria-label="Audit summary metrics">
             <div class="kpi-cell">

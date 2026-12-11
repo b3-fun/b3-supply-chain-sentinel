@@ -608,6 +608,29 @@ code {
   gap: 9px;
 }
 
+@keyframes sentinelPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.88); }
+}
+
+#timeline-dot.is-running {
+  background: var(--hp4-warm);
+  box-shadow: 0 0 0 3px var(--hp4-warm-soft);
+  animation: sentinelPulse 1.35s ease-in-out infinite;
+}
+
+#timeline-dot.is-done {
+  background: var(--hp4-live);
+  box-shadow: 0 0 0 3px var(--hp4-live-soft);
+  animation: none;
+}
+
+#timeline-dot.is-error {
+  background: var(--hp4-red-500);
+  box-shadow: 0 0 0 3px var(--hp4-danger-soft);
+  animation: none;
+}
+
 .stage-rail {
   list-style: none;
   margin: 0 0 12px;

@@ -197,9 +197,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.delete("/api/scans/{scan_id}")
     async def delete_scan(scan_id: str) -> dict[str, Any]:
-        deleted = app.state.db.delete_scan(scan_id)
-        if not deleted:
+        if not app.state.db.get_scan(scan_id):
             raise HTTPException(status_code=404, detail=f"Scan '{scan_id}' not found.")
+        await app.state.orchestrator.cancel_scan(scan_id)
+        app.state.db.delete_scan(scan_id)
         return {"deleted": True, "id": scan_id}
 
     # --- Scheduled Watch Routine ---
@@ -301,6 +302,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.api_route("/styles.css", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_styles() -> FileResponse:
         return FileResponse(STATIC_DIR / "styles.css", media_type="text/css; charset=utf-8")
+
+    @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+    async def serve_favicon() -> Response:
+        return Response(status_code=204)
 
     @app.api_route("/app.js", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_script() -> FileResponse:

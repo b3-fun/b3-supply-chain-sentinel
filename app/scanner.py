@@ -32,6 +32,36 @@ PROJECT_ID_RE = re.compile(
     r"^(github\.com|gitlab\.com|bitbucket\.org)/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$"
 )
 ADVISORY_ID_RE = re.compile(r"^[A-Z][A-Z0-9]{1,15}-[A-Za-z0-9-]{4,64}$")
+GATEWAY_404_CODES = {"pack_not_found", "action_not_found", "route_not_found", "endpoint_not_found"}
+
+
+def _is_package_not_found(exc: B3IQError) -> bool:
+    code = (exc.code or "").strip().lower()
+    if code in GATEWAY_404_CODES:
+        return False
+    detail_lower = (exc.detail or "").lower()
+    if any(
+        tok in detail_lower
+        for tok in (
+            "pack_not_found",
+            "action_not_found",
+            "unknown pack",
+            "unknown action",
+            "no such pack",
+            "no such action",
+        )
+    ):
+        return False
+    if code == "not_found":
+        return True
+    if exc.status == 404 and code in {
+        "http_404",
+        "package_not_found",
+        "version_not_found",
+        "resource_not_found",
+    }:
+        return True
+    return False
 
 
 @dataclass
@@ -65,6 +95,17 @@ class ScanOrchestrator:
         self.b3iq = b3iq
         self._channels: dict[str, ScanChannel] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._deleted_ids: set[str] = set()
+
+    async def cancel_scan(self, scan_id: str) -> None:
+        self._deleted_ids.add(scan_id)
+        task = self._tasks.pop(scan_id, None)
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        channel = self._channels.pop(scan_id, None)
+        if channel is not None and not channel.done:
+            channel.finish()
 
     async def shutdown(self) -> None:
         tasks = list(self._tasks.values())
@@ -428,7 +469,7 @@ class ScanOrchestrator:
                             "detail": exc.detail[:160],
                         }
                     )
-                    if exc.code == "not_found" or exc.status == 404:
+                    if _is_package_not_found(exc):
                         entry["flags"].append("not_found_on_deps_dev")
                         return entry
                     gateway_failures.append(exc)
@@ -462,7 +503,7 @@ class ScanOrchestrator:
                     )
                 except B3IQError as exc:
                     if (
-                        (exc.code == "not_found" or exc.status == 404)
+                        _is_package_not_found(exc)
                         and entry["latest_version"]
                         and entry["latest_version"] != chosen_version
                     ):
@@ -478,7 +519,7 @@ class ScanOrchestrator:
                             entry["flags"].append(f"version_lookup_error:{exc2.code}")
                             return entry
                     else:
-                        if exc.code not in {"not_found"}:
+                        if not _is_package_not_found(exc):
                             gateway_failures.append(exc)
                         entry["flags"].append(f"version_lookup_error:{exc.code}")
                         return entry
@@ -905,6 +946,8 @@ class ScanOrchestrator:
         sandbox_id: str | None = None
         deleted = False
         delete_error: str | None = None
+        findings_count = 0
+        sandbox_status = "error"
 
         try:
             sbx = await self.b3iq.create_inspector_sandbox(
@@ -960,6 +1003,13 @@ class ScanOrchestrator:
                 )
 
             parsed_out = json.loads(exec_res.stdout.strip() or "{}")
+            raw_findings = parsed_out.get("findings")
+            findings_count = (
+                int(parsed_out["findings_count"])
+                if isinstance(parsed_out.get("findings_count"), int)
+                else len(raw_findings) if isinstance(raw_findings, list) else 0
+            )
+            sandbox_status = "completed"
             parsed_out.update(
                 {
                     "sandbox_id": sandbox_id,
@@ -968,6 +1018,7 @@ class ScanOrchestrator:
                     "zero_secrets": True,
                     "zero_grant": True,
                     "status": "completed",
+                    "findings_count": findings_count,
                     "duration_ms": dur,
                 }
             )
@@ -1029,6 +1080,8 @@ class ScanOrchestrator:
                     "egress_mode": "deny",
                     "deleted": deleted,
                     "delete_error": delete_error,
+                    "findings_count": findings_count,
+                    "status": sandbox_status,
                 },
             )
 
@@ -1297,6 +1350,9 @@ class ScanOrchestrator:
                 channel=channel,
             )
 
+            if scan_id in self._deleted_ids:
+                return
+
             self.db.complete_scan(
                 scan_id,
                 ecosystem=manifest.ecosystem,
@@ -1315,25 +1371,29 @@ class ScanOrchestrator:
             )
 
             completed_scan = self.db.get_scan(scan_id)
-            channel.publish("completed", {"scan_id": scan_id, "scan": completed_scan})
+            if completed_scan is not None:
+                channel.publish("completed", {"scan_id": scan_id, "scan": completed_scan})
         except asyncio.CancelledError:
-            self.db.update_scan_status(
-                scan_id,
-                status="failed",
-                error_message="Scan cancelled during service shutdown.",
-                trace=trace,
-            )
+            if scan_id not in self._deleted_ids:
+                self.db.update_scan_status(
+                    scan_id,
+                    status="failed",
+                    error_message="Scan cancelled during service shutdown.",
+                    trace=trace,
+                )
             raise
         except Exception as exc:
-            err_msg = str(exc)
-            self.db.update_scan_status(
-                scan_id,
-                status="failed",
-                error_message=err_msg,
-                trace=trace,
-            )
-            channel.publish("error", {"scan_id": scan_id, "message": err_msg})
+            if scan_id not in self._deleted_ids:
+                err_msg = str(exc)
+                self.db.update_scan_status(
+                    scan_id,
+                    status="failed",
+                    error_message=err_msg,
+                    trace=trace,
+                )
+                channel.publish("error", {"scan_id": scan_id, "message": err_msg})
         finally:
+            self._deleted_ids.discard(scan_id)
             channel.finish()
             # Keep finished channel briefly for late SSE reconnects, then let DB serve snapshots
             asyncio.get_running_loop().call_later(60.0, self._channels.pop, scan_id, None)

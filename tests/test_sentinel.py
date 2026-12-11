@@ -33,6 +33,9 @@ class MockB3IQGateway:
         self.fail_exec: bool = False
         self.fail_infer: bool = False
         self.fail_actions: bool = False
+        self.fail_actions_404_code: str | None = None
+        self.sandbox_create_failures: list[tuple[int, dict[str, Any]]] = []
+        self.action_delay_s: float = 0.0
         self.repo_files: dict[str, str] = {}
         self._lock = threading.Lock()
         self._counter = 0
@@ -73,8 +76,21 @@ class MockB3IQGateway:
                     )
 
                 if parsed.path == "/v1/actions/call":
+                    if gateway.action_delay_s > 0:
+                        time.sleep(gateway.action_delay_s)
                     if gateway.fail_actions:
                         self._send_json(503, {"code": "service_unavailable", "detail": "upstream down"})
+                        return
+                    if gateway.fail_actions_404_code:
+                        self._send_json(
+                            404,
+                            {
+                                "error": {
+                                    "code": gateway.fail_actions_404_code,
+                                    "message": f"Action pack missing ({gateway.fail_actions_404_code})",
+                                }
+                            },
+                        )
                         return
                     ref = str(body.get("ref") or "")
                     inp = body.get("input") or {}
@@ -126,6 +142,10 @@ class MockB3IQGateway:
 
                 if parsed.path == "/v1/sandboxes":
                     with gateway._lock:
+                        if gateway.sandbox_create_failures:
+                            st, err_body = gateway.sandbox_create_failures.pop(0)
+                            self._send_json(st, err_body)
+                            return
                         gateway._counter += 1
                         sbx_id = f"sbx_test_{gateway._counter}"
                         gateway.created_sandboxes.append({"id": sbx_id, "body": body})
@@ -533,6 +553,10 @@ def test_full_scan_pipeline_sandbox_isolation_sse_diff_and_exports(tmp_path: Pat
 
             event_names = [e[0] for e in events]
             assert "completed" in event_names
+            sandbox_events = [e[1]["data"] for e in events if e[0] == "sandbox_complete"]
+            assert len(sandbox_events) == 1
+            assert sandbox_events[0]["findings_count"] >= 1
+            assert sandbox_events[0]["deleted"] is True
 
             scan = client.get(f"/api/scans/{scan_id}").json()["scan"]
             assert scan["status"] == "completed"
@@ -542,13 +566,15 @@ def test_full_scan_pipeline_sandbox_isolation_sse_diff_and_exports(tmp_path: Pat
             assert "Executive Risk Verdict" in scan["executive_report"]
             assert "+    \"lodash\": \"4.17.21\"," in scan["upgrade_diff"]
 
-            # Verify exact Firecracker sandbox isolation & deletion in finally
+            # Verify exact Firecracker sandbox isolation, b3iq.* tags & deletion in finally
             assert len(gw.created_sandboxes) == 1
             sbx_req = gw.created_sandboxes[0]["body"]
             assert sbx_req["template"] == "base"
             assert sbx_req["vcpu"] == 1
             assert sbx_req["memory_mib"] == 512
             assert sbx_req["egress"] == {"mode": "deny"}
+            assert sbx_req["metadata"]["b3iq.item"] == "sandbox/inspector"
+            assert sbx_req["metadata"]["b3iq.app"] == "b3-supply-chain-sentinel"
             assert "api" not in sbx_req  # zero grant!
             assert gw.deleted_sandboxes == [gw.created_sandboxes[0]["id"]]
             assert scan["sandbox_audit"]["deleted"] is True
@@ -556,6 +582,7 @@ def test_full_scan_pipeline_sandbox_isolation_sse_diff_and_exports(tmp_path: Pat
 
             # Verify exact B3IQ Actions wire format (/v1/actions/call with ref + input)
             action_calls = [c for c in gw.calls if c["path"] == "/v1/actions/call"]
+            assert all(c["auth"] is None for c in action_calls)
             refs = {c["body"]["ref"] for c in action_calls}
             assert "io.b3os/deps-dev/get-package@1" in refs
             assert "io.b3os/deps-dev/get-version@1" in refs
@@ -568,6 +595,9 @@ def test_full_scan_pipeline_sandbox_isolation_sse_diff_and_exports(tmp_path: Pat
             assert len(infer_calls) == 1
             assert infer_calls[0]["auth"] == "Bearer in-sandbox"
             assert infer_calls[0]["body"]["model"] == "b3os/default"
+
+            # Verify /favicon.ico returns 204
+            assert client.get("/favicon.ico").status_code == 204
 
             # Verify CycloneDX 1.5 SBOM JSON & Markdown Report exports
             sbom_resp = client.get(f"/api/scans/{scan_id}/sbom.json")
@@ -603,7 +633,7 @@ def test_full_scan_pipeline_sandbox_isolation_sse_diff_and_exports(tmp_path: Pat
             # Watch Routine API
             routine_spec = client.get("/api/routines/watch-deps")
             assert routine_spec.status_code == 200
-            assert "io.b3os/deps-dev/get-package@1.0.0" in routine_spec.json()["definition"]
+            assert "io.b3os/deps-dev/get-package@1" in routine_spec.json()["definition"]
 
             routine_run = client.post(
                 "/api/routines/watch-deps/run",
@@ -638,7 +668,14 @@ def test_sandbox_always_deleted_on_exec_failure_and_honest_infer_error(tmp_path:
     gw.fail_exec = True
     gw.fail_infer = True
     try:
-        app = create_app(Settings(b3iq_api_url=gw.base_url, data_dir=tmp_path, demo_mode=False))
+        app = create_app(
+            Settings(
+                b3iq_api_url=gw.base_url,
+                data_dir=tmp_path,
+                demo_mode=False,
+                retry_delays=(0.0, 0.0, 0.0),
+            )
+        )
         with TestClient(app) as client:
             resp = client.post(
                 "/api/scans",
@@ -701,7 +738,14 @@ def test_gateway_failure_never_silently_fakes_results(tmp_path: Path) -> None:
     gw = MockB3IQGateway()
     gw.fail_actions = True
     try:
-        app = create_app(Settings(b3iq_api_url=gw.base_url, data_dir=tmp_path, demo_mode=False))
+        app = create_app(
+            Settings(
+                b3iq_api_url=gw.base_url,
+                data_dir=tmp_path,
+                demo_mode=False,
+                retry_delays=(0.0, 0.0, 0.0),
+            )
+        )
         with TestClient(app) as client:
             resp = client.post(
                 "/api/scans",
@@ -821,5 +865,197 @@ def test_extract_pack_error_not_found_from_upstream_error() -> None:
     code, detail = _extract_error(resp)
     assert code == "not_found"
     assert "deps.dev" in detail
+
+
+def test_retry_backoff_503_recovery_429_exhaustion_and_b3os_key_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Verify B3OS_API_KEY fallback and in-sandbox placeholder suppression
+    monkeypatch.delenv("B3IQ_API_KEY", raising=False)
+    monkeypatch.setenv("B3OS_API_KEY", "b3os_fallback_secret")
+    env_cfg = Settings.from_env()
+    assert env_cfg.b3iq_api_key == "b3os_fallback_secret"
+    assert env_cfg.has_explicit_api_key is True
+
+    monkeypatch.setenv("B3IQ_API_KEY", "in-sandbox")
+    in_sbx_cfg = Settings.from_env()
+    assert in_sbx_cfg.has_explicit_api_key is False
+
+    # Verify 2 transient 503 node_unavailable failures on /v1/sandboxes recover cleanly on attempt 3
+    gw = MockB3IQGateway()
+    gw.sandbox_create_failures = [
+        (503, {"code": "node_unavailable", "detail": "no capacity on worker"}),
+        (503, {"code": "node_unavailable", "detail": "rebalancing"}),
+    ]
+    try:
+        app = create_app(
+            Settings(
+                b3iq_api_url=gw.base_url,
+                b3iq_api_key="in-sandbox",
+                data_dir=tmp_path / "recover",
+                demo_mode=False,
+                retry_delays=(0.0, 0.0, 0.0),
+            )
+        )
+        with TestClient(app) as client:
+            resp = client.post(
+                "/api/scans",
+                json={
+                    "ecosystem": "npm",
+                    "manifest_text": json.dumps({"name": "retry-ok", "dependencies": {"lodash": "4.17.15"}}),
+                    "deep_sandbox_audit": True,
+                },
+            )
+            scan = _wait_for_scan(client, resp.json()["id"])
+            assert scan["status"] == "completed"
+            assert scan["sandbox_audit"]["status"] == "completed"
+            assert scan["sandbox_audit"]["deleted"] is True
+            sbx_calls = [c for c in gw.calls if c["path"] == "/v1/sandboxes"]
+            assert len(sbx_calls) == 3
+            assert all(c["auth"] is None for c in sbx_calls)
+    finally:
+        gw.close()
+
+    # Verify exhausted 429 concurrency_limited surfaces clear human-readable message after 4 attempts
+    gw2 = MockB3IQGateway()
+    gw2.sandbox_create_failures = [
+        (429, {"code": "concurrency_limited", "detail": "max 2 concurrent sandboxes"}),
+        (429, {"code": "concurrency_limited", "detail": "max 2 concurrent sandboxes"}),
+        (429, {"code": "concurrency_limited", "detail": "max 2 concurrent sandboxes"}),
+        (429, {"code": "concurrency_limited", "detail": "max 2 concurrent sandboxes"}),
+    ]
+    try:
+        app2 = create_app(
+            Settings(
+                b3iq_api_url=gw2.base_url,
+                data_dir=tmp_path / "exhaust",
+                demo_mode=False,
+                retry_delays=(0.0, 0.0, 0.0),
+            )
+        )
+        with TestClient(app2) as client2:
+            resp2 = client2.post(
+                "/api/scans",
+                json={
+                    "ecosystem": "npm",
+                    "manifest_text": json.dumps({"name": "retry-429", "dependencies": {"lodash": "4.17.15"}}),
+                    "deep_sandbox_audit": True,
+                },
+            )
+            scan2 = _wait_for_scan(client2, resp2.json()["id"])
+            assert scan2["status"] == "completed"
+            assert scan2["sandbox_audit"]["status"] == "error"
+            assert scan2["sandbox_audit"]["sandbox_id"] is None
+            assert scan2["sandbox_audit"]["deleted"] is False
+            assert "concurrency limit" in scan2["sandbox_audit"]["error"].lower()
+            sbx_calls2 = [c for c in gw2.calls if c["path"] == "/v1/sandboxes"]
+            assert len(sbx_calls2) == 4
+    finally:
+        gw2.close()
+
+
+def test_pack_not_found_404_surfaces_as_gateway_error_and_does_not_retry(tmp_path: Path) -> None:
+    gw = MockB3IQGateway()
+    gw.fail_actions_404_code = "pack_not_found"
+    try:
+        app = create_app(
+            Settings(
+                b3iq_api_url=gw.base_url,
+                data_dir=tmp_path,
+                demo_mode=False,
+                retry_delays=(0.0, 0.0, 0.0),
+            )
+        )
+        with TestClient(app) as client:
+            resp = client.post(
+                "/api/scans",
+                json={
+                    "ecosystem": "npm",
+                    "manifest_text": json.dumps({"name": "missing-pack", "dependencies": {"lodash": "4.17.15"}}),
+                    "deep_sandbox_audit": False,
+                },
+            )
+            scan = _wait_for_scan(client, resp.json()["id"])
+            assert scan["status"] == "failed"
+            assert "pack_not_found" in (scan["error_message"] or "")
+            # 404 must NOT be retried!
+            action_calls = [c for c in gw.calls if c["path"] == "/v1/actions/call"]
+            assert len(action_calls) == 1
+    finally:
+        gw.close()
+
+
+def test_delete_active_scan_cancels_cleanly_without_fk_error(tmp_path: Path) -> None:
+    gw = MockB3IQGateway()
+    gw.action_delay_s = 0.2
+    try:
+        app = create_app(
+            Settings(
+                b3iq_api_url=gw.base_url,
+                data_dir=tmp_path,
+                demo_mode=False,
+                retry_delays=(0.0, 0.0, 0.0),
+            )
+        )
+        with TestClient(app) as client:
+            resp = client.post(
+                "/api/scans",
+                json={
+                    "ecosystem": "npm",
+                    "manifest_text": json.dumps({"name": "cancel-me", "dependencies": {"lodash": "4.17.15"}}),
+                    "deep_sandbox_audit": False,
+                },
+            )
+            scan_id = resp.json()["id"]
+            del_resp = client.delete(f"/api/scans/{scan_id}")
+            assert del_resp.status_code == 200
+            assert del_resp.json()["deleted"] is True
+            assert client.get(f"/api/scans/{scan_id}").status_code == 404
+    finally:
+        gw.close()
+
+
+def test_write_sandbox_file_falls_back_to_exec_on_503(tmp_path: Path) -> None:
+    import asyncio
+    import subprocess
+    from app.b3iq_client import B3IQClient, SandboxExecResult
+
+    target = tmp_path / "inspector.py"
+    payload = "print('hello sentinel')\n" * 800  # >18 KiB
+
+    class StubClient(B3IQClient):
+        def __init__(self) -> None:
+            super().__init__(Settings(b3iq_api_url="http://127.0.0.1:9", data_dir=tmp_path, retry_delays=(0.0,)))
+            self.exec_calls = 0
+
+        async def _request_json(self, method: str, path: str, **kwargs):
+            if method == "PUT" and "/files?" in path:
+                from app.b3iq_client import B3IQError
+                raise B3IQError(503, "node_unavailable", "Node n1 is not reachable", path)
+            raise AssertionError(f"Unexpected call {method} {path}")
+
+        async def exec_sandbox(self, sandbox_id: str, cmd, *, cwd: str = "/workspace", timeout_ms: int = 25_000):
+            self.exec_calls += 1
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            return SandboxExecResult(
+                exit_code=proc.returncode,
+                stdout=proc.stdout,
+                stderr=proc.stderr,
+                timed_out=False,
+                duration_ms=1.0,
+            )
+
+    async def _run() -> None:
+        c = StubClient()
+        try:
+            await c.write_sandbox_file("sbx_test", str(target), payload)
+            assert c.exec_calls >= 2
+            assert target.read_text(encoding="utf-8") == payload
+        finally:
+            await c.close()
+
+    asyncio.run(_run())
+
+
 
 

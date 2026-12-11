@@ -255,6 +255,10 @@ class SentinelDB:
         with self._lock:
             self._conn.execute("BEGIN")
             try:
+                exists = self._conn.execute("SELECT 1 FROM scans WHERE id = ?", (scan_id,)).fetchone()
+                if not exists:
+                    self._conn.execute("ROLLBACK")
+                    return
                 self._conn.execute("DELETE FROM scan_packages WHERE scan_id = ?", (scan_id,))
                 for pkg in packages:
                     self._conn.execute(

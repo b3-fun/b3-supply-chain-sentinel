@@ -40,21 +40,21 @@ defaults:
 steps:
   - id: package_info
     name: Fetch latest package metadata and default version
-    uses: io.b3os/deps-dev/get-package@1.0.0
+    uses: io.b3os/deps-dev/get-package@1
     with:
       system: ${{ inputs.system }}
       name: ${{ inputs.package_name }}
       limit: 5
   - id: version_info
     name: Fetch pinned version advisories, licenses, and deprecation status
-    uses: io.b3os/deps-dev/get-version@1.0.0
+    uses: io.b3os/deps-dev/get-version@1
     with:
       system: ${{ inputs.system }}
       name: ${{ inputs.package_name }}
       version: ${{ inputs.version }}
   - id: project_scorecard
     name: Fetch repository OpenSSF Scorecard and maintainer metrics
-    uses: io.b3os/deps-dev/get-project@1.0.0
+    uses: io.b3os/deps-dev/get-project@1
     with:
       project: ${{ inputs.project }}
 output:

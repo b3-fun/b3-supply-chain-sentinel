@@ -45,6 +45,8 @@
 
   const el = {
     globalNotice: $("global-notice"),
+    globalError: $("global-error"),
+    failedScanBanner: $("failed-scan-banner"),
     historyCount: $("history-count"),
     historyList: $("history-list"),
     newScanBtn: $("new-scan-btn"),
@@ -80,6 +82,7 @@
     runScanBtn: $("run-scan-btn"),
     formError: $("form-error"),
     timelineSection: $("timeline-section"),
+    timelineDot: $("timeline-dot"),
     timelineHeading: $("timeline-heading"),
     timelineStageLabel: $("timeline-stage-label"),
     stageRail: $("stage-rail"),
@@ -250,15 +253,23 @@
       parse: "Parse manifest",
       vision_scrape: "Fetch repository manifest",
       deps_dev_package: "Resolve package metadata",
+      deps_dev_get_package: "Resolve package metadata",
       deps_dev_version: "Check version & licenses",
+      deps_dev_get_version: "Check version & licenses",
       deps_dev_dependencies: "Expand transitive graph",
+      deps_dev_get_dependencies: "Expand transitive graph",
       deps_dev_advisory: "Fetch vulnerability advisory",
+      deps_dev_get_advisory: "Fetch vulnerability advisory",
       deps_dev_project: "Fetch OpenSSF scorecard",
+      deps_dev_get_project: "Fetch OpenSSF scorecard",
+      deps_dev_demo_fixtures: "Load demo vulnerability fixtures",
       sandbox_create: "Provision isolated microVM",
       sandbox_upload: "Stage manifest payload",
       sandbox_exec: "Run static analysis",
+      sandbox_audit_error: "Isolated microVM audit error",
       sandbox_delete: "Tear down microVM",
       infer: "Generate remediation brief",
+      infer_synthesis: "Generate remediation brief",
     };
     return map[step] || String(step || "Step").replaceAll("_", " ");
   }
@@ -303,9 +314,17 @@
 
   // --- Screen Switching (Scan Report vs New Audit Composer vs Watch Routine) ---
 
-  function showScreen(screenName) {
+  function showScreen(screenName, { keepTimeline = false } = {}) {
     state.screen = screenName;
     closeExportMenu();
+
+    if (!keepTimeline) {
+      el.timelineSection.classList.add("is-hidden");
+    }
+    if (el.globalError) {
+      el.globalError.classList.add("is-hidden");
+      el.globalError.textContent = "";
+    }
 
     const isScan = screenName === "scan";
     const isComposer = screenName === "composer";
@@ -525,10 +544,27 @@
     if (!message) {
       el.formError.classList.add("is-hidden");
       el.formError.textContent = "";
+      if (el.globalError) {
+        el.globalError.classList.add("is-hidden");
+        el.globalError.textContent = "";
+      }
       return;
     }
-    el.formError.textContent = message;
-    el.formError.classList.remove("is-hidden");
+    if (state.screen === "composer") {
+      el.formError.textContent = message;
+      el.formError.classList.remove("is-hidden");
+      if (el.globalError) {
+        el.globalError.classList.add("is-hidden");
+        el.globalError.textContent = "";
+      }
+    } else {
+      el.formError.classList.add("is-hidden");
+      el.formError.textContent = "";
+      if (el.globalError) {
+        el.globalError.textContent = message;
+        el.globalError.classList.remove("is-hidden");
+      }
+    }
   }
 
   function renderPresets() {
@@ -627,6 +663,9 @@
 
   function resetTimeline(target) {
     el.timelineSection.classList.remove("is-hidden");
+    if (el.timelineDot) {
+      el.timelineDot.className = "b3-live-dot is-running";
+    }
     el.timelineHeading.textContent = `Auditing ${target}…`;
     el.timelineStageLabel.textContent = "In progress";
     setHeaderStatus("warning", "Scanning");
@@ -677,12 +716,15 @@
         li.classList.remove("is-active");
         li.classList.add("is-done");
       }
+      if (el.timelineDot) {
+        el.timelineDot.className = "b3-live-dot is-done";
+      }
       el.timelineStageLabel.textContent = "Completed";
       appendLog("Audit complete. SBOM and risk matrix saved.");
       closeStream();
       setBusyRunning(false);
       if (scan) {
-        renderScan(scan);
+        renderScan(scan, { keepTimeline: true });
       }
       refreshHistory();
       setTimeout(() => {
@@ -693,6 +735,12 @@
     const finishFailed = (errText) => {
       if (settled) return;
       settled = true;
+      if (el.timelineDot) {
+        el.timelineDot.className = "b3-live-dot is-error";
+      }
+      for (const li of el.stageRail.querySelectorAll("li")) {
+        li.classList.remove("is-active");
+      }
       el.timelineStageLabel.textContent = "Failed";
       setHeaderStatus("error", "Failed");
       appendLog(`Error: ${errText}`);
@@ -769,15 +817,62 @@
     }, 750);
   }
 
-  // --- Render Completed Scan ---
+  // --- Render Completed or Failed Scan ---
 
-  function renderScan(scan) {
+  function renderScan(scan, { keepTimeline = false } = {}) {
     state.activeScan = scan;
-    showScreen("scan");
+    showScreen("scan", { keepTimeline });
+
+    const isFailed = scan.status === "failed";
 
     // Exports
-    el.downloadSbomLink.href = `./api/scans/${encodeURIComponent(scan.id)}/sbom.json`;
-    el.downloadMdLink.href = `./api/scans/${encodeURIComponent(scan.id)}/report.md`;
+    el.downloadSbomLink.href = isFailed ? "#" : `./api/scans/${encodeURIComponent(scan.id)}/sbom.json`;
+    el.downloadMdLink.href = isFailed ? "#" : `./api/scans/${encodeURIComponent(scan.id)}/report.md`;
+    el.downloadSbomLink.classList.toggle("is-hidden", isFailed);
+    el.downloadMdLink.classList.toggle("is-hidden", isFailed);
+
+    if (el.failedScanBanner) {
+      if (isFailed) {
+        el.failedScanBanner.textContent = `Audit failed for '${scan.target_name || "target"}': ${scan.error_message || "Unknown error"}`;
+        el.failedScanBanner.classList.remove("is-hidden");
+      } else {
+        el.failedScanBanner.classList.add("is-hidden");
+        el.failedScanBanner.textContent = "";
+      }
+    }
+
+    if (isFailed) {
+      el.kpiRiskScore.textContent = "—";
+      el.kpiSeverityBadge.className = "b3-pill";
+      el.kpiSeverityBadge.dataset.tone = "error";
+      el.kpiSeverityBadge.innerHTML = `${ICONS.shieldAlert}<span>Failed</span>`;
+      el.kpiTargetMeta.textContent = "Audit failed before scoring completed";
+
+      el.kpiCvesTotal.textContent = "—";
+      el.sevBar.innerHTML = "";
+      el.sevCounts.textContent = "Audit did not complete";
+      updateSeverityFilterOptions({ critical: 0, high: 0, medium: 0, low: 0, clean: 0 });
+
+      el.kpiScorecard.textContent = "—";
+      el.kpiScorecardDenom.classList.add("is-hidden");
+      el.kpiScorecardSub.textContent = "Not evaluated";
+
+      const sbx = scan.sandbox_audit;
+      if (sbx && sbx.status === "error") {
+        el.kpiSandboxFindings.textContent = "Error";
+        el.kpiSandboxSub.textContent = "Isolated microVM check failed";
+      } else {
+        el.kpiSandboxFindings.textContent = "Not run";
+        el.kpiSandboxSub.textContent = "Audit stopped before sandbox check";
+      }
+
+      el.sbomDiffBanner.classList.add("is-hidden");
+      renderMatrix(scan);
+      renderReportAndDiff(scan);
+      renderSandboxAndTrace(scan);
+      renderHistory();
+      return;
+    }
 
     // KPI 1: Risk Score
     const risk = Math.round(Number(scan.risk_score || 0));
@@ -918,6 +1013,10 @@
     });
 
     el.depTableBody.innerHTML = "";
+    el.matrixEmptyState.textContent =
+      scan.status === "failed"
+        ? "Audit failed before dependency analysis completed."
+        : "No dependencies match the current filter.";
     el.matrixEmptyState.classList.toggle("is-hidden", filtered.length > 0);
 
     for (const pkg of filtered) {
@@ -1071,9 +1170,14 @@
     } else {
       el.synthesisErrorBanner.classList.add("is-hidden");
     }
-    el.executiveReportBody.innerHTML = renderSafeMarkdown(scan.executive_report || "");
+    el.executiveReportBody.innerHTML =
+      scan.status === "failed" && !scan.executive_report
+        ? '<p class="muted">Audit failed before an executive summary could be generated.</p>'
+        : renderSafeMarkdown(scan.executive_report || "");
 
-    const diffText = scan.upgrade_diff || "# No upgrade diff generated.";
+    const diffText =
+      scan.upgrade_diff ||
+      (scan.status === "failed" ? "# Audit failed — no upgrade diff generated." : "# No upgrade diff generated.");
     el.upgradeDiffPre.innerHTML = "";
     for (const line of diffText.split("\n")) {
       const span = document.createElement("div");
@@ -1096,21 +1200,31 @@
 
     if (!sbx) {
       el.sandboxMetaBadge.dataset.tone = "quiet";
-      el.sandboxMetaBadge.textContent = "Disabled";
+      el.sandboxMetaBadge.textContent = scan.status === "failed" ? "Not run" : "Disabled";
       const note = document.createElement("div");
       note.className = "b3-well";
-      note.textContent = "Isolated microVM static audit was skipped for this scan.";
+      note.textContent =
+        scan.status === "failed"
+          ? "Audit failed before isolated microVM static inspection ran."
+          : "Isolated microVM static audit was skipped for this scan.";
       el.sandboxFindingsList.appendChild(note);
     } else {
       const fc = sbx.findings_count ?? (sbx.findings ? sbx.findings.length : 0);
       el.sandboxMetaBadge.dataset.tone = sbx.status === "error" ? "error" : fc > 0 ? "warning" : "success";
       el.sandboxMetaBadge.innerHTML = `${sbx.status === "error" || fc > 0 ? ICONS.triangleAlert : ICONS.circleCheck}<span>${sbx.status === "error" ? "Failed" : fc > 0 ? `${fc} finding${fc === 1 ? "" : "s"}` : "All checks passed"}</span>`;
 
+      const lifecycleLabel = sbx.deleted
+        ? "Ephemeral cleanup verified"
+        : !sbx.sandbox_id
+        ? sbx.status === "skipped"
+          ? "Skipped"
+          : "Not created"
+        : "Pending cleanup";
       const provItems = [
         ["Environment", "Isolated microVM"],
         ["Network access", "Blocked (offline)"],
         ["Duration", `${Math.round(sbx.duration_ms || 0)} ms`],
-        ["Lifecycle", sbx.deleted ? "Ephemeral cleanup verified" : "Pending cleanup"],
+        ["Lifecycle", lifecycleLabel],
       ];
       for (const [k, v] of provItems) {
         const cell = document.createElement("div");
@@ -1180,12 +1294,22 @@
       el.traceList.appendChild(empty);
       return;
     }
+    const OK_TRACE_STATUSES = new Set([
+      "",
+      "ok",
+      "completed",
+      "created",
+      "deleted",
+      "http_200",
+      "demo_fixture",
+      "demo_mode",
+    ]);
     for (const item of trace) {
       const row = document.createElement("div");
       row.className = "trace-row";
       const left = document.createElement("div");
       left.className = "trace-left";
-      const isOk = !item.status || item.status === "ok" || item.status === "completed";
+      const isOk = OK_TRACE_STATUSES.has(String(item.status || "").toLowerCase());
       const iconWrap = document.createElement("span");
       iconWrap.className = `sandbox-status ${isOk ? "is-pass" : "is-flagged"}`;
       iconWrap.innerHTML = isOk ? ICONS.circleCheck : ICONS.triangleAlert;
@@ -1424,10 +1548,6 @@
       if (!scan) return;
       if (scan.status === "queued" || scan.status === "running") {
         openScanStream(scan.id, scan.target_name);
-      } else if (scan.status === "failed") {
-        state.activeScan = scan;
-        openNewAuditComposer(scan);
-        showFormError(`Audit for '${scan.target_name}' failed: ${scan.error_message || "Unknown error"}`);
       } else {
         renderScan(scan);
       }
