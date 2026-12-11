@@ -975,13 +975,13 @@
           ...advs.map((a) => (typeof a.cvss3_score === "number" ? a.cvss3_score : 0))
         );
         const cls = maxCvss >= 9 ? "is-critical" : maxCvss >= 7 ? "is-high" : "is-medium";
-        advSpan.className = `adv-text ${cls}`;
+        advSpan.className = `cve-text ${cls}`;
         advSpan.textContent =
           maxCvss > 0
             ? `${advs.length} · CVSS ${maxCvss.toFixed(1)}`
             : `${advs.length} ${advs.length === 1 ? "advisory" : "advisories"}`;
       } else {
-        advSpan.className = "adv-text is-zero";
+        advSpan.className = "cve-text is-zero";
         advSpan.textContent = "0";
       }
       tdAdv.appendChild(advSpan);
@@ -1246,7 +1246,7 @@
         a.href = safeHref(pkg.source_repo);
         a.target = "_blank";
         a.rel = "noopener noreferrer";
-        a.className = "adv-link";
+        a.className = "cve-link";
         a.textContent = "Source repository ↗";
         links.appendChild(a);
       }
@@ -1255,7 +1255,7 @@
         a.href = safeHref(pkg.homepage);
         a.target = "_blank";
         a.rel = "noopener noreferrer";
-        a.className = "adv-link";
+        a.className = "cve-link";
         a.textContent = "Homepage ↗";
         links.appendChild(a);
       }
@@ -1279,11 +1279,11 @@
     } else {
       for (const adv of pkg.advisories) {
         const card = document.createElement("div");
-        card.className = "adv-card";
+        card.className = "cve-card";
         const top = document.createElement("div");
         top.className = "finding-head";
         const link = document.createElement("a");
-        link.className = "adv-link mono";
+        link.className = "cve-link mono";
         link.href = safeHref(adv.url) || `https://osv.dev/vulnerability/${encodeURIComponent(adv.id)}`;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
