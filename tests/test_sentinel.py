@@ -735,6 +735,20 @@ def test_static_ui_assets_relative_urls_and_no_cdn_deps(tmp_path: Path) -> None:
         assert css.headers["cache-control"] == "private, no-cache"
         assert "#2450ff" in css.text
 
+        kit = client.get("/b3iq-ui.css")
+        assert kit.status_code == 200
+        assert "text/css" in kit.headers["content-type"]
+
+        manrope = client.get("/manrope.woff2")
+        assert manrope.status_code == 200
+        assert manrope.headers["content-type"] == "font/woff2"
+        assert len(manrope.content) > 1000
+
+        geist_mono = client.get("/geist-mono.woff2")
+        assert geist_mono.status_code == 200
+        assert geist_mono.headers["content-type"] == "font/woff2"
+        assert len(geist_mono.content) > 1000
+
         js = client.get("/app.js")
         assert js.status_code == 200
         assert js.headers["cache-control"] == "private, no-cache"

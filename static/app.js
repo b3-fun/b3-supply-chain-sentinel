@@ -12,7 +12,19 @@
     "synthesize",
   ];
 
+  const ICONS = {
+    circleCheck:
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m5.6 8.1 1.6 1.6 3.3-3.4"/></svg>',
+    triangleAlert:
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.13 2.55a1 1 0 0 1 1.74 0l5.15 8.95A1 1 0 0 1 13.15 13H2.85a1 1 0 0 1-.87-1.5l5.15-8.95Z"/><path d="M8 6.2v2.8M8 11.1h.01"/></svg>',
+    shieldAlert:
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.75 2.75 4v4.1c0 3.1 2.2 5.45 5.25 6.15 3.05-.7 5.25-3.05 5.25-6.15V4L8 1.75Z"/><path d="M8 5.5v3M8 10.7h.01"/></svg>',
+    info:
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5.2h.01"/></svg>',
+  };
+
   const state = {
+    screen: "scan", // "scan" | "composer" | "routine"
     mode: "manifest", // "manifest" | "repo"
     presets: [],
     scans: [],
@@ -30,16 +42,25 @@
   const $ = (id) => document.getElementById(id);
 
   const el = {
-    runtimePill: $("runtime-pill"),
-    runtimeLabel: $("runtime-label"),
+    globalNotice: $("global-notice"),
     historyCount: $("history-count"),
     historyList: $("history-list"),
     newScanBtn: $("new-scan-btn"),
     openRoutineTabBtn: $("open-routine-tab-btn"),
-    composerSection: $("composer-section"),
+    pageTitle: $("page-title"),
+    pageLead: $("page-lead"),
+    scanHeaderActions: $("scan-header-actions"),
+    secondaryHeaderActions: $("secondary-header-actions"),
+    backToScanBtn: $("back-to-scan-btn"),
+    rescanBtn: $("rescan-btn"),
+    downloadSbomLink: $("download-sbom-link"),
+    downloadMdLink: $("download-md-link"),
+    scanOverflowBtn: $("scan-overflow-btn"),
+    scanOverflowMenu: $("scan-overflow-menu"),
+    editManifestBtn: $("edit-manifest-btn"),
+    deleteScanBtn: $("delete-scan-btn"),
     themeToggleBtn: $("theme-toggle-btn"),
-    themeToggleLabel: $("theme-toggle-label"),
-    activeTargetSubtitle: $("active-target-subtitle"),
+    composerSection: $("composer-section"),
     modeManifestBtn: $("mode-manifest-btn"),
     modeRepoBtn: $("mode-repo-btn"),
     manifestInputGroup: $("manifest-input-group"),
@@ -55,29 +76,25 @@
     runScanBtn: $("run-scan-btn"),
     formError: $("form-error"),
     timelineSection: $("timeline-section"),
-    timelineDot: $("timeline-dot"),
     timelineHeading: $("timeline-heading"),
-    timelineScanId: $("timeline-scan-id"),
+    timelineStageLabel: $("timeline-stage-label"),
     stageRail: $("stage-rail"),
     liveLog: $("live-log"),
     resultsSection: $("results-section"),
-    riskGaugeArc: $("risk-gauge-arc"),
     kpiRiskScore: $("kpi-risk-score"),
     kpiSeverityBadge: $("kpi-severity-badge"),
     kpiTargetMeta: $("kpi-target-meta"),
+    kpiCvesTotal: $("kpi-cves-total"),
     sevBar: $("sev-bar"),
     sevCounts: $("sev-counts"),
     kpiScorecard: $("kpi-scorecard"),
+    kpiScorecardDenom: $("kpi-scorecard-denom"),
     kpiScorecardSub: $("kpi-scorecard-sub"),
-    kpiDepsTotal: $("kpi-deps-total"),
-    kpiDepsSub: $("kpi-deps-sub"),
     kpiSandboxFindings: $("kpi-sandbox-findings"),
     kpiSandboxSub: $("kpi-sandbox-sub"),
     sbomDiffBanner: $("sbom-diff-banner"),
-    downloadSbomLink: $("download-sbom-link"),
-    downloadMdLink: $("download-md-link"),
-    deleteScanBtn: $("delete-scan-btn"),
-    severityFilterPills: $("severity-filter-pills"),
+    matrixFilters: $("matrix-filters"),
+    severityFilterSelect: $("severity-filter-select"),
     relationFilter: $("relation-filter"),
     pkgSearchInput: $("pkg-search-input"),
     tableSortStatus: $("table-sort-status"),
@@ -93,6 +110,7 @@
     sandboxFindingsList: $("sandbox-findings-list"),
     traceCountBadge: $("trace-count-badge"),
     traceList: $("trace-list"),
+    routineSection: $("routine-section"),
     routineRunForm: $("routine-run-form"),
     routineSystem: $("routine-system"),
     routinePkg: $("routine-pkg"),
@@ -166,7 +184,7 @@
       return d.toLocaleString(undefined, {
         month: "short",
         day: "numeric",
-        hour: "2-digit",
+        hour: "numeric",
         minute: "2-digit",
       });
     } catch (_err) {
@@ -174,14 +192,81 @@
     }
   }
 
-  // --- Theme Management (reflects <meta name="color-scheme"> cleanly) ---
+  function formatRelativeAuditTime(iso) {
+    if (!iso) return "";
+    const ts = Date.parse(iso);
+    if (Number.isNaN(ts)) return "";
+    const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    if (diffSec < 60) return "Audited just now";
+    const diffMin = Math.round(diffSec / 60);
+    if (diffMin < 60) return `Audited ${diffMin}m ago`;
+    const diffHr = Math.round(diffMin / 60);
+    if (diffHr < 24) return `Audited ${diffHr}h ago`;
+    return `Audited ${formatShortTime(iso)}`;
+  }
+
+  function capitalize(s) {
+    const str = String(s || "");
+    return str ? str.charAt(0).toUpperCase() + str.slice(1).toLowerCase() : "";
+  }
+
+  function severityTone(sev) {
+    switch (String(sev || "").toLowerCase()) {
+      case "critical": return "error";
+      case "high": return "high";
+      case "medium": return "warning";
+      case "low": return "brand";
+      default: return "success";
+    }
+  }
+
+  function severityIcon(sev) {
+    switch (String(sev || "").toLowerCase()) {
+      case "critical": return ICONS.shieldAlert;
+      case "high":
+      case "medium": return ICONS.triangleAlert;
+      case "low": return ICONS.info;
+      default: return ICONS.circleCheck;
+    }
+  }
+
+  function formatSeverityLabel(sev) {
+    switch (String(sev || "").toLowerCase()) {
+      case "critical": return "Critical";
+      case "high": return "High";
+      case "medium": return "Medium";
+      case "low": return "Low";
+      case "clean": return "Clean";
+      default: return capitalize(sev || "Clean");
+    }
+  }
+
+  function humanizeStep(step) {
+    const map = {
+      parse: "Parse manifest",
+      vision_scrape: "Fetch repository manifest",
+      deps_dev_package: "Resolve package metadata",
+      deps_dev_version: "Check version & licenses",
+      deps_dev_dependencies: "Expand transitive graph",
+      deps_dev_advisory: "Fetch vulnerability advisory",
+      deps_dev_project: "Fetch OpenSSF scorecard",
+      sandbox_create: "Provision isolated microVM",
+      sandbox_upload: "Stage manifest payload",
+      sandbox_exec: "Run static analysis",
+      sandbox_delete: "Tear down microVM",
+      infer: "Generate remediation brief",
+    };
+    return map[step] || String(step || "Step").replaceAll("_", " ");
+  }
+
+  // --- Theme Management ---
 
   function applyTheme(theme) {
     const next = theme === "dark" ? "dark" : "light";
     const meta = document.querySelector('meta[name="color-scheme"]');
     if (meta) meta.content = next;
     document.documentElement.dataset.theme = next;
-    el.themeToggleLabel.textContent = next === "dark" ? "Light Mode" : "Dark Mode";
+    el.themeToggleBtn.title = next === "dark" ? "Switch to light theme" : "Switch to dark theme";
   }
 
   function initTheme() {
@@ -201,7 +286,90 @@
     });
   }
 
-  // --- Dialog Light-Dismiss Fallback (Safari) ---
+  // --- Overflow Menu ---
+
+  function closeOverflowMenu() {
+    el.scanOverflowMenu.classList.add("is-hidden");
+    el.scanOverflowBtn.setAttribute("aria-expanded", "false");
+  }
+
+  // --- Screen Switching (Scan Report vs New Audit Composer vs Watch Routine) ---
+
+  function showScreen(screenName) {
+    state.screen = screenName;
+    closeOverflowMenu();
+
+    const isScan = screenName === "scan";
+    const isComposer = screenName === "composer";
+    const isRoutine = screenName === "routine";
+
+    el.composerSection.classList.toggle("is-hidden", !isComposer);
+    el.resultsSection.classList.toggle("is-hidden", !isScan || !state.activeScan);
+    el.routineSection.classList.toggle("is-hidden", !isRoutine);
+
+    el.scanHeaderActions.classList.toggle("is-hidden", !isScan || !state.activeScan);
+    el.secondaryHeaderActions.classList.toggle(
+      "is-hidden",
+      isScan || !state.activeScan
+    );
+    el.openRoutineTabBtn.classList.toggle("active", isRoutine);
+
+    if (isComposer) {
+      el.pageTitle.textContent = "New dependency audit";
+      el.pageLead.textContent =
+        "Analyze manifests or public GitHub repositories for CVEs, OpenSSF scorecards, and static risks.";
+    } else if (isRoutine) {
+      el.pageTitle.textContent = "Watch routine";
+      el.pageLead.textContent = "Scheduled daily dependency checks and on-demand package verification.";
+      loadWatchRoutine();
+    } else if (state.activeScan) {
+      updateScanHeader(state.activeScan);
+    }
+
+    renderHistory();
+  }
+
+  function updateScanHeader(scan) {
+    el.pageTitle.textContent = scan.target_name || "Audit report";
+    const parts = [
+      scan.ecosystem || "manifest",
+      scan.manifest_filename || "manifest",
+      `${scan.total_packages || 0} ${scan.total_packages === 1 ? "dependency" : "dependencies"}`,
+      formatRelativeAuditTime(scan.completed_at || scan.created_at),
+    ].filter(Boolean);
+    el.pageLead.textContent = parts.join(" · ");
+  }
+
+  function openNewAuditComposer(prefillScan = null) {
+    showFormError("");
+    if (prefillScan) {
+      if (prefillScan.source_type === "github_repo" && prefillScan.repo_url) {
+        setInputMode("repo");
+        el.repoUrlInput.value = prefillScan.repo_url;
+      } else {
+        setInputMode("manifest");
+        el.manifestTextarea.value = prefillScan.manifest_text || "";
+        el.ecosystemSelect.value = prefillScan.ecosystem || "auto";
+        state.manifestFilename = prefillScan.manifest_filename || null;
+      }
+      el.deepSandboxCheckbox.checked = prefillScan.deep_sandbox_audit !== false;
+    } else {
+      setInputMode("manifest");
+      el.manifestTextarea.value = "";
+      el.repoUrlInput.value = "";
+      el.ecosystemSelect.value = "auto";
+      state.manifestFilename = null;
+      el.deepSandboxCheckbox.checked = true;
+    }
+    showScreen("composer");
+    if (state.mode === "repo") {
+      el.repoUrlInput.focus();
+    } else {
+      el.manifestTextarea.focus();
+    }
+  }
+
+  // --- Dialog Light-Dismiss Fallback ---
 
   function initDialogFallback() {
     if (!("closedBy" in HTMLDialogElement.prototype)) {
@@ -222,7 +390,7 @@
     });
   }
 
-  // --- Sortable Table (Invoker commands + click fallback, moves existing <tr> nodes) ---
+  // --- Sortable Table ---
 
   function sortTableByButton(button) {
     const th = button.closest("th");
@@ -252,16 +420,13 @@
       return factor * collator.compare(va, vb);
     });
 
-    const move = () => {
-      for (const row of rows) {
-        if (typeof el.depTableBody.moveBefore === "function") {
-          el.depTableBody.moveBefore(row, null);
-        } else {
-          el.depTableBody.appendChild(row);
-        }
+    for (const row of rows) {
+      if (typeof el.depTableBody.moveBefore === "function") {
+        el.depTableBody.moveBefore(row, null);
+      } else {
+        el.depTableBody.appendChild(row);
       }
-    };
-    move();
+    }
     el.tableSortStatus.textContent = `Sorted by ${button.textContent.trim()}, ${direction}, ${rows.length} rows`;
   }
 
@@ -278,7 +443,7 @@
     }
   }
 
-  // --- Safe Markdown Renderer (strictly escaped) ---
+  // --- Safe Markdown Renderer ---
 
   function renderSafeMarkdown(md) {
     const lines = String(md || "").split(/\r?\n/);
@@ -325,7 +490,7 @@
       }
     }
     closeLists();
-    return out.join("\n") || "<p class=\"muted\">No executive summary generated.</p>";
+    return out.join("\n") || '<p class="muted">No executive summary generated.</p>';
   }
 
   // --- Composer & Mode Switching ---
@@ -333,9 +498,9 @@
   function setInputMode(mode) {
     state.mode = mode;
     const isManifest = mode === "manifest";
-    el.modeManifestBtn.classList.toggle("is-active", isManifest);
+    el.modeManifestBtn.classList.toggle("active", isManifest);
     el.modeManifestBtn.setAttribute("aria-selected", String(isManifest));
-    el.modeRepoBtn.classList.toggle("is-active", !isManifest);
+    el.modeRepoBtn.classList.toggle("active", !isManifest);
     el.modeRepoBtn.setAttribute("aria-selected", String(!isManifest));
     el.manifestInputGroup.classList.toggle("is-hidden", !isManifest);
     el.repoInputGroup.classList.toggle("is-hidden", isManifest);
@@ -356,7 +521,8 @@
     for (const preset of state.presets) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "preset-chip";
+      btn.className = "b3-btn b3-btn-raised";
+      btn.dataset.size = "xs";
       btn.textContent = preset.title;
       btn.title = preset.summary;
       btn.addEventListener("click", () => {
@@ -379,7 +545,7 @@
     if (!state.scans.length) {
       const empty = document.createElement("div");
       empty.className = "empty-rail";
-      empty.textContent = "No scans saved yet. Pick a preset or paste a manifest to start.";
+      empty.textContent = "No audits yet. Click New audit to analyze a manifest.";
       el.historyList.appendChild(empty);
       return;
     }
@@ -387,26 +553,30 @@
     for (const s of state.scans) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "history-item";
-      if (state.activeScan && state.activeScan.id === s.id) {
-        btn.classList.add("is-active");
+      btn.className = "b3-nav-item history-item";
+      const isSelected = state.screen === "scan" && state.activeScan && state.activeScan.id === s.id;
+      if (isSelected) {
+        btn.classList.add("active");
+        btn.setAttribute("aria-current", "page");
       }
 
       const topRow = document.createElement("div");
       topRow.className = "history-row";
       const name = document.createElement("span");
       name.className = "history-name";
-      name.textContent = s.target_name || s.id;
+      name.textContent = s.target_name || "Untitled audit";
+
       const badge = document.createElement("span");
       const sev = s.status === "failed" ? "critical" : s.severity || "clean";
-      badge.className = `sev-badge sev-${sev}`;
-      badge.textContent = s.status === "completed" ? `${Math.round(s.risk_score)}` : s.status;
+      badge.className = "b3-pill history-score";
+      badge.dataset.tone = severityTone(sev);
+      badge.textContent = s.status === "completed" ? `${Math.round(s.risk_score)}` : capitalize(s.status);
       topRow.append(name, badge);
 
       const meta = document.createElement("div");
-      meta.className = "history-meta mono";
+      meta.className = "history-meta";
       const leftMeta = document.createElement("span");
-      leftMeta.textContent = `${s.ecosystem} · ${s.total_packages} pkgs`;
+      leftMeta.textContent = `${s.ecosystem} · ${s.total_packages} deps`;
       const rightMeta = document.createElement("span");
       rightMeta.textContent = formatShortTime(s.created_at);
       meta.append(leftMeta, rightMeta);
@@ -427,7 +597,7 @@
     }
   }
 
-  // --- Live SSE Pipeline ---
+  // --- Live Audit Stream ---
 
   function closeStream() {
     if (state.activeEventSource) {
@@ -440,10 +610,10 @@
     }
   }
 
-  function resetTimeline(scanId, target) {
+  function resetTimeline(target) {
     el.timelineSection.classList.remove("is-hidden");
     el.timelineHeading.textContent = `Auditing ${target}…`;
-    el.timelineScanId.textContent = scanId;
+    el.timelineStageLabel.textContent = "In progress";
     el.liveLog.innerHTML = "";
     for (const li of el.stageRail.querySelectorAll("li")) {
       li.classList.remove("is-active", "is-done");
@@ -468,9 +638,18 @@
     el.liveLog.scrollTop = el.liveLog.scrollHeight;
   }
 
+  function setBusyRunning(running) {
+    el.runScanBtn.disabled = running;
+    el.rescanBtn.disabled = running;
+    const runLabel = el.runScanBtn.querySelector("span");
+    if (runLabel) runLabel.textContent = running ? "Running audit…" : "Run security audit";
+    const rescanLabel = el.rescanBtn.querySelector("span");
+    if (rescanLabel) rescanLabel.textContent = running ? "Scanning…" : "Re-scan";
+  }
+
   function openScanStream(scanId, target) {
     closeStream();
-    resetTimeline(scanId, target);
+    resetTimeline(target);
     const es = new EventSource(`./api/scans/${encodeURIComponent(scanId)}/stream`);
     state.activeEventSource = es;
     let settled = false;
@@ -482,27 +661,27 @@
         li.classList.remove("is-active");
         li.classList.add("is-done");
       }
-      appendLog("Audit complete. Persisted SBOM & risk matrix to SQLite.");
+      el.timelineStageLabel.textContent = "Completed";
+      appendLog("Audit complete. SBOM and risk matrix saved.");
       closeStream();
-      el.runScanBtn.disabled = false;
-      el.runScanBtn.textContent = "Run Security Audit";
+      setBusyRunning(false);
       if (scan) {
         renderScan(scan);
       }
       refreshHistory();
       setTimeout(() => {
         el.timelineSection.classList.add("is-hidden");
-      }, 1100);
+      }, 900);
     };
 
     const finishFailed = (errText) => {
       if (settled) return;
       settled = true;
-      appendLog(`ERROR: ${errText}`);
+      el.timelineStageLabel.textContent = "Failed";
+      appendLog(`Error: ${errText}`);
       showFormError(errText);
       closeStream();
-      el.runScanBtn.disabled = false;
-      el.runScanBtn.textContent = "Run Security Audit";
+      setBusyRunning(false);
       refreshHistory();
     };
 
@@ -525,16 +704,15 @@
     es.addEventListener("package_checked", (ev) => {
       const msg = JSON.parse(ev.data);
       const d = msg.data || {};
-      const advNote = d.advisories_count ? ` [${d.advisories_count} advisories]` : "";
+      const advNote = d.advisories_count ? ` (${d.advisories_count} advisories)` : "";
       appendLog(`Checked ${d.name}@${d.version || "?"} (latest: ${d.latest || "?"})${advNote}`);
     });
 
     es.addEventListener("sandbox_complete", (ev) => {
       const msg = JSON.parse(ev.data);
       const d = msg.data || {};
-      appendLog(
-        `Firecracker sandbox ${d.sandbox_id || "n/a"} (egress: ${d.egress_mode}) finished; deleted=${d.deleted}`
-      );
+      const count = d.findings_count ?? 0;
+      appendLog(`Isolated microVM static check finished (${count} finding${count === 1 ? "" : "s"}).`);
     });
 
     es.addEventListener("completed", (ev) => {
@@ -546,14 +724,14 @@
       if (ev.data) {
         try {
           const msg = JSON.parse(ev.data);
-          finishFailed((msg.data && msg.data.message) || "Scan failed.");
+          finishFailed((msg.data && msg.data.message) || "Audit failed.");
         } catch (_err) {
-          finishFailed("Scan failed with an unexpected error.");
+          finishFailed("Audit failed with an unexpected error.");
         }
       }
     });
 
-    // Lightweight polling fallback guarantees live updates even behind SSE-buffering proxies.
+    // Polling fallback guarantees live updates behind SSE-buffering proxies.
     state.pollTimer = setInterval(async () => {
       if (settled) {
         closeStream();
@@ -566,7 +744,7 @@
         if (scan.status === "completed") {
           finishCompleted(scan);
         } else if (scan.status === "failed") {
-          finishFailed(scan.error_message || "Scan failed.");
+          finishFailed(scan.error_message || "Audit failed.");
         }
       } catch (_err) {
         // Ignore transient poll errors while scan is running
@@ -576,86 +754,89 @@
 
   // --- Render Completed Scan ---
 
-  function severityColorVar(sev) {
-    switch (sev) {
-      case "critical": return "var(--sev-critical)";
-      case "high": return "var(--sev-high)";
-      case "medium": return "var(--sev-medium)";
-      case "low": return "var(--sev-low)";
-      default: return "var(--sev-clean)";
-    }
-  }
-
   function renderScan(scan) {
     state.activeScan = scan;
-    el.resultsSection.classList.remove("is-hidden");
-    el.activeTargetSubtitle.textContent = `${scan.target_name} · ${scan.ecosystem} (${scan.manifest_filename || "manifest"}) · ${scan.id}`;
+    showScreen("scan");
 
     // Exports
     el.downloadSbomLink.href = `./api/scans/${encodeURIComponent(scan.id)}/sbom.json`;
     el.downloadMdLink.href = `./api/scans/${encodeURIComponent(scan.id)}/report.md`;
 
-    // Risk Gauge
-    const risk = Number(scan.risk_score || 0);
+    // KPI 1: Risk Score
+    const risk = Math.round(Number(scan.risk_score || 0));
     const sev = scan.severity || "clean";
-    const circumference = 226.19;
-    const offset = circumference * (1 - Math.max(0, Math.min(100, risk)) / 100);
-    el.riskGaugeArc.style.strokeDashoffset = String(offset);
-    el.riskGaugeArc.style.stroke = severityColorVar(sev);
-    el.kpiRiskScore.textContent = String(Math.round(risk));
-    el.kpiSeverityBadge.className = `sev-badge sev-${sev}`;
-    el.kpiSeverityBadge.textContent = sev.toUpperCase();
-    el.kpiTargetMeta.textContent = `${scan.ecosystem} · ${scan.manifest_filename || "manifest"}`;
+    el.kpiRiskScore.textContent = String(risk);
+    el.kpiSeverityBadge.className = "b3-pill";
+    el.kpiSeverityBadge.dataset.tone = severityTone(sev);
+    el.kpiSeverityBadge.innerHTML = `${severityIcon(sev)}<span>${escapeHtml(formatSeverityLabel(sev))}</span>`;
+    el.kpiTargetMeta.textContent = `${scan.total_packages || 0} packages · ${scan.direct_count || 0} direct · ${scan.transitive_count || 0} transitive`;
 
-    // Severity Distribution Bar
+    // KPI 2: Vulnerabilities & explicit severity breakdown
+    const cveCount = Number(scan.advisory_count || 0);
+    el.kpiCvesTotal.textContent = `${cveCount} CVE${cveCount === 1 ? "" : "s"}`;
+
     const counts = scan.counts || { critical: 0, high: 0, medium: 0, low: 0, clean: 0 };
     const total = Math.max(1, Object.values(counts).reduce((a, b) => a + b, 0));
     el.sevBar.innerHTML = "";
-    el.sevCounts.innerHTML = "";
-    for (const tier of ["critical", "high", "medium", "low", "clean"]) {
-      const c = counts[tier] || 0;
+    const legendParts = [];
+    const tierMeta = [
+      ["critical", "Critical"],
+      ["high", "High"],
+      ["medium", "Med"],
+      ["low", "Low"],
+      ["clean", "Clean"],
+    ];
+
+    for (const [tier, label] of tierMeta) {
+      const c = Number(counts[tier] || 0);
       if (c > 0) {
         const seg = document.createElement("button");
         seg.type = "button";
         seg.className = `sev-seg ${tier}`;
         seg.style.flex = String(c / total);
-        seg.title = `Filter ${tier}: ${c}`;
-        seg.setAttribute("aria-label", `Filter ${tier} packages (${c})`);
+        seg.title = `Filter ${label}: ${c}`;
+        seg.setAttribute("aria-label", `Filter ${label} packages (${c})`);
         seg.addEventListener("click", () => setSeverityFilter(tier));
         el.sevBar.appendChild(seg);
+        legendParts.push(`${c} ${label}`);
       }
-      const item = document.createElement("span");
-      item.textContent = `${tier[0].toUpperCase()}:${c}`;
-      el.sevCounts.appendChild(item);
     }
+    el.sevCounts.textContent = legendParts.length ? legendParts.join(" · ") : "No packages audited";
 
-    // OpenSSF Scorecard
+    // Update severity dropdown counts
+    updateSeverityFilterOptions(counts);
+
+    // KPI 3: OpenSSF Scorecard
     if (typeof scan.avg_scorecard === "number") {
-      el.kpiScorecard.textContent = `${scan.avg_scorecard.toFixed(1)} / 10`;
+      el.kpiScorecard.textContent = scan.avg_scorecard.toFixed(1);
+      el.kpiScorecardDenom.classList.remove("is-hidden");
       el.kpiScorecardSub.textContent =
         scan.avg_scorecard >= 7
           ? "Strong maintainer posture"
           : scan.avg_scorecard >= 5
-          ? "Moderate maintainer hygiene"
-          : "Weak OpenSSF security posture";
+          ? "Moderate hygiene"
+          : "Weak maintainer posture";
     } else {
-      el.kpiScorecard.textContent = "N/A";
+      el.kpiScorecard.textContent = "—";
+      el.kpiScorecardDenom.classList.add("is-hidden");
       el.kpiScorecardSub.textContent = "No source repos scored";
     }
 
-    // Dependencies & Advisories
-    el.kpiDepsTotal.textContent = String(scan.total_packages || 0);
-    el.kpiDepsSub.textContent = `${scan.direct_count || 0} direct · ${scan.transitive_count || 0} transitive · ${scan.advisory_count || 0} CVEs`;
-
-    // Firecracker Sandbox KPI
+    // KPI 4: Sandbox Audit (zero raw flags!)
     const sbx = scan.sandbox_audit;
-    if (sbx) {
-      const fc = sbx.findings_count || (sbx.findings ? sbx.findings.length : 0);
-      el.kpiSandboxFindings.textContent = `${fc} finding${fc === 1 ? "" : "s"}`;
-      el.kpiSandboxSub.textContent = `egress:${sbx.egress_mode || "deny"} · deleted:${String(Boolean(sbx.deleted))}`;
+    if (sbx && sbx.status !== "error") {
+      const fc = sbx.findings_count ?? (sbx.findings ? sbx.findings.length : 0);
+      el.kpiSandboxFindings.textContent = fc === 0 ? "Passed" : `${fc} finding${fc === 1 ? "" : "s"}`;
+      el.kpiSandboxSub.textContent =
+        fc === 0
+          ? "Isolated microVM · All checks passed"
+          : `Isolated microVM · ${fc} finding${fc === 1 ? "" : "s"} verified`;
+    } else if (sbx && sbx.status === "error") {
+      el.kpiSandboxFindings.textContent = "Error";
+      el.kpiSandboxSub.textContent = "Isolated microVM check failed";
     } else {
       el.kpiSandboxFindings.textContent = "Skipped";
-      el.kpiSandboxSub.textContent = "Deep sandbox audit disabled";
+      el.kpiSandboxSub.textContent = "Static microVM check disabled";
     }
 
     // SBOM Diff Banner
@@ -663,14 +844,14 @@
       const d = scan.diff;
       const deltaStr =
         typeof d.risk_delta === "number"
-          ? `${d.risk_delta > 0 ? "+" : ""}${d.risk_delta.toFixed(1)} risk`
+          ? `${d.risk_delta > 0 ? "+" : ""}${d.risk_delta.toFixed(1)} risk score`
           : "compared";
       el.sbomDiffBanner.innerHTML = "";
       const left = document.createElement("div");
-      left.innerHTML = `<strong>SBOM Diff vs previous scan</strong> (<code class="mono">${escapeHtml(d.previous_scan_id || "")}</code>): <span class="mono">${escapeHtml(deltaStr)}</span>`;
+      left.innerHTML = `<strong>Changes since previous audit</strong> · <span class="tabular-nums">${escapeHtml(deltaStr)}</span>`;
       const right = document.createElement("div");
-      right.className = "mono";
-      right.textContent = `+${(d.added || []).length} added · -${(d.removed || []).length} removed · ${(d.version_changed || []).length} changed · +${(d.new_advisories || []).length} new CVEs · -${(d.resolved_advisories || []).length} resolved`;
+      right.className = "muted tabular-nums";
+      right.textContent = `+${(d.added || []).length} added · -${(d.removed || []).length} removed · ${(d.version_changed || []).length} updated · +${(d.new_advisories || []).length} new CVEs · -${(d.resolved_advisories || []).length} resolved`;
       el.sbomDiffBanner.append(left, right);
       el.sbomDiffBanner.classList.remove("is-hidden");
     } else {
@@ -681,6 +862,20 @@
     renderReportAndDiff(scan);
     renderSandboxAndTrace(scan);
     renderHistory();
+  }
+
+  function updateSeverityFilterOptions(counts) {
+    const labels = {
+      all: "All severities",
+      critical: `Critical (${counts.critical || 0})`,
+      high: `High (${counts.high || 0})`,
+      medium: `Medium (${counts.medium || 0})`,
+      low: `Low (${counts.low || 0})`,
+      clean: `Clean (${counts.clean || 0})`,
+    };
+    for (const opt of el.severityFilterSelect.options) {
+      if (labels[opt.value]) opt.textContent = labels[opt.value];
+    }
   }
 
   function renderMatrix(scan) {
@@ -720,7 +915,7 @@
         }
       });
 
-      // Col 1: Package (row header)
+      // Col 1: Package
       const thPkg = document.createElement("th");
       thPkg.scope = "row";
       thPkg.dataset.value = pkg.name;
@@ -729,46 +924,55 @@
       const nameRow = document.createElement("div");
       nameRow.className = "pkg-name-row";
       const nameSpan = document.createElement("span");
-      nameSpan.className = "mono";
+      nameSpan.className = "mono pkg-name";
       nameSpan.textContent = pkg.name;
       const rel = document.createElement("span");
       rel.className = `rel-tag ${pkg.relation === "INDIRECT" ? "is-indirect" : ""}`;
       rel.textContent = pkg.relation === "INDIRECT" ? "transitive" : "direct";
       nameRow.append(nameSpan, rel);
-      pkgCell.appendChild(nameRow);
       if (pkg.is_deprecated) {
         const depNote = document.createElement("span");
-        depNote.className = "flag-tag is-warn";
-        depNote.textContent = "deprecated";
-        pkgCell.appendChild(depNote);
+        depNote.className = "badge-deprecated";
+        depNote.textContent = "Deprecated";
+        nameRow.appendChild(depNote);
       }
+      pkgCell.appendChild(nameRow);
       thPkg.appendChild(pkgCell);
 
       // Col 2: Current -> Latest
       const tdVer = document.createElement("td");
-      tdVer.className = "mono";
+      tdVer.className = "mono version-cell";
       const curr = pkg.resolved_version || pkg.spec || "—";
       const latest = pkg.latest_version || "—";
       tdVer.dataset.value = curr;
-      tdVer.textContent = pkg.latest_version && curr !== latest ? `${curr} → ${latest}` : curr;
+      if (pkg.latest_version && curr !== latest) {
+        tdVer.innerHTML = `${escapeHtml(curr)}<span class="ver-arrow">→</span>${escapeHtml(latest)}`;
+      } else {
+        tdVer.textContent = curr;
+      }
 
       // Col 3: Advisories / CVEs
       const advs = pkg.advisories || [];
       const tdAdv = document.createElement("td");
-      tdAdv.className = "mono";
       tdAdv.dataset.value = String(advs.length);
       if (advs.length) {
         const maxCvss = Math.max(
           0,
           ...advs.map((a) => (typeof a.cvss3_score === "number" ? a.cvss3_score : 0))
         );
+        const sevLevel = maxCvss >= 9 ? "critical" : maxCvss >= 7 ? "high" : "medium";
         const badge = document.createElement("span");
-        badge.className = `sev-badge sev-${maxCvss >= 9 ? "critical" : maxCvss >= 7 ? "high" : "medium"}`;
-        badge.textContent = maxCvss > 0 ? `${advs.length} · CVSS ${maxCvss.toFixed(1)}` : `${advs.length} advisory`;
+        badge.className = "b3-pill tabular-nums";
+        badge.dataset.tone = severityTone(sevLevel);
+        const text =
+          maxCvss > 0
+            ? `${advs.length} · CVSS ${maxCvss.toFixed(1)}`
+            : `${advs.length} advisory`;
+        badge.innerHTML = `${ICONS.shieldAlert}<span>${escapeHtml(text)}</span>`;
         tdAdv.appendChild(badge);
       } else {
         const cleanSpan = document.createElement("span");
-        cleanSpan.className = "muted";
+        cleanSpan.className = "muted tabular-nums";
         cleanSpan.textContent = "0";
         tdAdv.appendChild(cleanSpan);
       }
@@ -788,15 +992,15 @@
         fill.style.width = `${Math.max(0, Math.min(100, pkg.scorecard_score * 10))}%`;
         fill.style.background =
           pkg.scorecard_score >= 7
-            ? "var(--sev-clean)"
+            ? "var(--hp4-live)"
             : pkg.scorecard_score >= 4.5
-            ? "var(--sev-medium)"
-            : "var(--sev-critical)";
+            ? "var(--hp4-warm)"
+            : "var(--hp4-red-500)";
         bar.appendChild(fill);
         wrap.append(val, bar);
         tdSc.appendChild(wrap);
       } else {
-        tdSc.className = "muted mono";
+        tdSc.className = "muted";
         tdSc.textContent = "—";
       }
 
@@ -805,35 +1009,45 @@
       const lics = (pkg.licenses || []).join(", ") || "—";
       tdLic.dataset.value = lics;
       const hasLicFlag = (pkg.flags || []).some((f) => String(f).startsWith("license:"));
-      const licSpan = document.createElement("span");
-      licSpan.className = hasLicFlag ? "flag-tag is-warn mono" : "mono";
-      licSpan.textContent = lics;
-      tdLic.appendChild(licSpan);
+      if (hasLicFlag) {
+        const badge = document.createElement("span");
+        badge.className = "b3-pill";
+        badge.dataset.tone = "warning";
+        badge.textContent = lics;
+        tdLic.appendChild(badge);
+      } else {
+        const licSpan = document.createElement("span");
+        licSpan.className = lics === "—" ? "muted" : "";
+        licSpan.textContent = lics;
+        tdLic.appendChild(licSpan);
+      }
 
-      // Col 6: Sandbox Check
+      // Col 6: Sandbox Check (crisp 14px CircleCheck icon + Pass!)
       const tdSbx = document.createElement("td");
       const sbxFindings = pkg.sandbox_findings || [];
       if (sbxFindings.length) {
         const tag = document.createElement("span");
-        tag.className = "flag-tag is-warn mono";
-        tag.textContent = `${sbxFindings.length} flagged`;
+        tag.className = "sandbox-status is-flagged";
+        tag.innerHTML = `${ICONS.triangleAlert}<span>${sbxFindings.length} flagged</span>`;
         tdSbx.appendChild(tag);
       } else if (scan.sandbox_audit && scan.sandbox_audit.status !== "error") {
         const tag = document.createElement("span");
-        tag.className = "muted mono";
-        tag.textContent = "pass";
+        tag.className = "sandbox-status is-pass";
+        tag.innerHTML = `${ICONS.circleCheck}<span>Pass</span>`;
         tdSbx.appendChild(tag);
       } else {
-        tdSbx.className = "muted mono";
+        tdSbx.className = "muted";
         tdSbx.textContent = "—";
       }
 
       // Col 7: Risk Score + Severity
       const tdRisk = document.createElement("td");
       tdRisk.dataset.value = String(pkg.risk_score || 0);
+      const sevLevel = pkg.severity || "clean";
       const sevBadge = document.createElement("span");
-      sevBadge.className = `sev-badge sev-${pkg.severity || "clean"}`;
-      sevBadge.textContent = `${pkg.severity} · ${Number(pkg.risk_score || 0).toFixed(0)}`;
+      sevBadge.className = "b3-pill tabular-nums";
+      sevBadge.dataset.tone = severityTone(sevLevel);
+      sevBadge.innerHTML = `${severityIcon(sevLevel)}<span>${escapeHtml(formatSeverityLabel(sevLevel))} · ${Number(pkg.risk_score || 0).toFixed(0)}</span>`;
       tdRisk.appendChild(sevBadge);
 
       tr.append(thPkg, tdVer, tdAdv, tdSc, tdLic, tdSbx, tdRisk);
@@ -843,7 +1057,7 @@
 
   function renderReportAndDiff(scan) {
     if (scan.synthesis_error) {
-      el.synthesisErrorBanner.textContent = `Upstream inference notice: ${scan.synthesis_error}`;
+      el.synthesisErrorBanner.textContent = `Report generation notice: ${scan.synthesis_error}`;
       el.synthesisErrorBanner.classList.remove("is-hidden");
     } else {
       el.synthesisErrorBanner.classList.add("is-hidden");
@@ -872,26 +1086,31 @@
     el.sandboxFindingsList.innerHTML = "";
 
     if (!sbx) {
-      el.sandboxMetaBadge.textContent = "disabled";
+      el.sandboxMetaBadge.dataset.tone = "quiet";
+      el.sandboxMetaBadge.textContent = "Disabled";
       const note = document.createElement("div");
-      note.className = "muted";
-      note.textContent = "Deep Firecracker sandbox audit was disabled for this scan.";
+      note.className = "b3-well";
+      note.textContent = "Isolated microVM static audit was skipped for this scan.";
       el.sandboxFindingsList.appendChild(note);
     } else {
-      el.sandboxMetaBadge.textContent = `${sbx.status || "done"} · ${sbx.duration_ms || 0} ms`;
+      const fc = sbx.findings_count ?? (sbx.findings ? sbx.findings.length : 0);
+      el.sandboxMetaBadge.dataset.tone = sbx.status === "error" ? "error" : fc > 0 ? "warning" : "success";
+      el.sandboxMetaBadge.innerHTML = `${sbx.status === "error" || fc > 0 ? ICONS.triangleAlert : ICONS.circleCheck}<span>${sbx.status === "error" ? "Failed" : fc > 0 ? `${fc} finding${fc === 1 ? "" : "s"}` : "All checks passed"}</span>`;
+
       const provItems = [
-        ["SANDBOX ID", sbx.sandbox_id || "n/a"],
-        ["EGRESS POLICY", `${sbx.egress_mode || "deny"} (zero outbound)`],
-        ["ISOLATION", `template:${sbx.template || "base"} · 0 secrets · 0 grant`],
-        ["TEARDOWN", sbx.deleted ? "Deleted in finally()" : "Check trace"],
+        ["Environment", "Isolated microVM"],
+        ["Network access", "Blocked (offline)"],
+        ["Duration", `${Math.round(sbx.duration_ms || 0)} ms`],
+        ["Lifecycle", sbx.deleted ? "Ephemeral cleanup verified" : "Pending cleanup"],
       ];
       for (const [k, v] of provItems) {
         const cell = document.createElement("div");
         cell.className = "prov-cell";
         const kEl = document.createElement("span");
-        kEl.className = "eyebrow";
+        kEl.className = "b3-label";
         kEl.textContent = k;
         const vEl = document.createElement("span");
+        vEl.className = "prov-value";
         vEl.textContent = v;
         cell.append(kEl, vEl);
         el.sandboxProvenance.appendChild(cell);
@@ -919,9 +1138,11 @@
           const rule = document.createElement("strong");
           rule.className = "mono";
           rule.textContent = `${f.rule} (${f.location})`;
+          const sevLevel = f.severity || "medium";
           const badge = document.createElement("span");
-          badge.className = `sev-badge sev-${f.severity || "medium"}`;
-          badge.textContent = f.severity || "medium";
+          badge.className = "b3-pill";
+          badge.dataset.tone = severityTone(sevLevel);
+          badge.innerHTML = `${severityIcon(sevLevel)}<span>${escapeHtml(formatSeverityLabel(sevLevel))}</span>`;
           head.append(rule, badge);
 
           const msg = document.createElement("div");
@@ -939,19 +1160,35 @@
       }
     }
 
-    // Gateway Trace
+    // Execution Trace
     const trace = scan.trace || [];
-    el.traceCountBadge.textContent = `${trace.length} calls`;
+    el.traceCountBadge.textContent = `${trace.length} step${trace.length === 1 ? "" : "s"}`;
     el.traceList.innerHTML = "";
+    if (!trace.length) {
+      const empty = document.createElement("div");
+      empty.className = "trace-row muted";
+      empty.textContent = "No trace entries recorded.";
+      el.traceList.appendChild(empty);
+      return;
+    }
     for (const item of trace) {
       const row = document.createElement("div");
       row.className = "trace-row";
       const left = document.createElement("div");
-      left.textContent = `${item.step} · ${item.target || item.sandbox_id || item.model || item.endpoint || ""}`;
+      left.className = "trace-left";
+      const isOk = !item.status || item.status === "ok" || item.status === "completed";
+      const iconWrap = document.createElement("span");
+      iconWrap.className = `sandbox-status ${isOk ? "is-pass" : "is-flagged"}`;
+      iconWrap.innerHTML = isOk ? ICONS.circleCheck : ICONS.triangleAlert;
+      const label = document.createElement("span");
+      const detail = item.target || item.endpoint || "";
+      label.innerHTML = `<strong>${escapeHtml(humanizeStep(item.step))}</strong>${detail ? ` <span class="muted mono">${escapeHtml(detail)}</span>` : ""}`;
+      left.append(iconWrap, label);
+
       const right = document.createElement("div");
-      right.className = "muted";
-      const dur = typeof item.duration_ms === "number" ? `${item.duration_ms}ms` : "";
-      right.textContent = `${item.status || "ok"}${dur ? ` · ${dur}` : ""}`;
+      right.className = "trace-right";
+      const dur = typeof item.duration_ms === "number" ? `${Math.round(item.duration_ms)} ms` : "";
+      right.textContent = [capitalize(item.status || "ok"), dur].filter(Boolean).join(" · ");
       row.append(left, right);
       el.traceList.appendChild(row);
     }
@@ -960,25 +1197,26 @@
   // --- Package Inspector Modal Drawer ---
 
   function openPackageDrawer(pkg) {
-    el.detailDialogEyebrow.textContent = `${pkg.ecosystem.toUpperCase()} · ${pkg.relation} · ${pkg.section || "dependencies"}`;
+    const relLabel = pkg.relation === "INDIRECT" ? "Transitive dependency" : "Direct dependency";
+    el.detailDialogEyebrow.textContent = `${pkg.ecosystem} · ${relLabel} · ${pkg.section || "dependencies"}`;
     el.detailDialogTitle.textContent = `${pkg.name}@${pkg.resolved_version || pkg.spec || "?"}`;
     el.detailDialogBody.innerHTML = "";
 
-    // Overview section
+    // Overview
     const overview = document.createElement("div");
     overview.className = "drawer-section";
     const summaryGrid = document.createElement("div");
-    summaryGrid.className = "provenance-grid mono";
+    summaryGrid.className = "drawer-grid";
     const metaRows = [
-      ["RISK / SEVERITY", `${Number(pkg.risk_score || 0).toFixed(1)}/100 (${String(pkg.severity).toUpperCase()})`],
-      ["CURRENT → LATEST", `${pkg.resolved_version || pkg.spec || "—"} → ${pkg.latest_version || "—"}`],
-      ["LICENSES", (pkg.licenses || []).join(", ") || "Unknown"],
-      ["TRANSITIVE GRAPH", `${pkg.direct_deps_count || 0} direct · ${pkg.indirect_deps_count || 0} indirect`],
+      ["Risk & severity", `${Number(pkg.risk_score || 0).toFixed(0)} / 100 · ${formatSeverityLabel(pkg.severity)}`],
+      ["Version drift", `${pkg.resolved_version || pkg.spec || "—"} → ${pkg.latest_version || "—"}`],
+      ["Licenses", (pkg.licenses || []).join(", ") || "Unknown"],
+      ["Dependency graph", `${pkg.direct_deps_count || 0} direct · ${pkg.indirect_deps_count || 0} transitive`],
     ];
     for (const [k, v] of metaRows) {
       const cell = document.createElement("div");
       cell.className = "prov-cell";
-      cell.innerHTML = `<span class="eyebrow">${escapeHtml(k)}</span><span>${escapeHtml(v)}</span>`;
+      cell.innerHTML = `<span class="b3-label">${escapeHtml(k)}</span><span class="prov-value">${escapeHtml(v)}</span>`;
       summaryGrid.appendChild(cell);
     }
     overview.appendChild(summaryGrid);
@@ -1000,7 +1238,7 @@
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         a.className = "adv-link";
-        a.textContent = "Source Repository ↗";
+        a.textContent = "Source repository ↗";
         links.appendChild(a);
       }
       if (safeHref(pkg.homepage)) {
@@ -1016,18 +1254,18 @@
     }
     el.detailDialogBody.appendChild(overview);
 
-    // Advisories Section
+    // Advisories
     const advSec = document.createElement("div");
     advSec.className = "drawer-section";
-    const advHead = document.createElement("div");
-    advHead.className = "eyebrow";
-    advHead.textContent = `SECURITY ADVISORIES (${(pkg.advisories || []).length})`;
+    const advHead = document.createElement("h3");
+    advHead.className = "subhead-title";
+    advHead.textContent = `Security advisories (${(pkg.advisories || []).length})`;
     advSec.appendChild(advHead);
 
     if (!(pkg.advisories || []).length) {
       const none = document.createElement("div");
       none.className = "muted";
-      none.textContent = "No known advisories returned by deps.dev for this version.";
+      none.textContent = "No known advisories for this version.";
       advSec.appendChild(none);
     } else {
       for (const adv of pkg.advisories) {
@@ -1042,8 +1280,10 @@
         link.rel = "noopener noreferrer";
         link.textContent = adv.id;
         const cvss = typeof adv.cvss3_score === "number" ? adv.cvss3_score : null;
+        const sevLevel = cvss >= 9 ? "critical" : cvss >= 7 ? "high" : "medium";
         const badge = document.createElement("span");
-        badge.className = `sev-badge sev-${cvss >= 9 ? "critical" : cvss >= 7 ? "high" : "medium"}`;
+        badge.className = "b3-pill tabular-nums";
+        badge.dataset.tone = severityTone(sevLevel);
         badge.textContent = cvss !== null ? `CVSS ${cvss.toFixed(1)}` : "Advisory";
         top.append(link, badge);
 
@@ -1058,25 +1298,18 @@
           al.textContent = `Aliases: ${adv.aliases.join(", ")}`;
           card.appendChild(al);
         }
-        if (adv.cvss3_vector) {
-          const vec = document.createElement("div");
-          vec.className = "mono muted";
-          vec.style.fontSize = "11.5px";
-          vec.textContent = adv.cvss3_vector;
-          card.appendChild(vec);
-        }
         advSec.appendChild(card);
       }
     }
     el.detailDialogBody.appendChild(advSec);
 
-    // Sandbox findings for this package
+    // Sandbox findings
     if ((pkg.sandbox_findings || []).length) {
       const sSec = document.createElement("div");
       sSec.className = "drawer-section";
-      const sHead = document.createElement("div");
-      sHead.className = "eyebrow";
-      sHead.textContent = "FIRECRACKER SANDBOX FINDINGS";
+      const sHead = document.createElement("h3");
+      sHead.className = "subhead-title";
+      sHead.textContent = "Sandbox findings";
       sSec.appendChild(sHead);
       for (const f of pkg.sandbox_findings) {
         const box = document.createElement("div");
@@ -1087,22 +1320,22 @@
       el.detailDialogBody.appendChild(sSec);
     }
 
-    // OpenSSF Scorecard Breakdown
+    // OpenSSF Scorecard
     const scSec = document.createElement("div");
     scSec.className = "drawer-section";
-    const scHead = document.createElement("div");
-    scHead.className = "eyebrow";
+    const scHead = document.createElement("h3");
+    scHead.className = "subhead-title";
     scHead.textContent =
       typeof pkg.scorecard_score === "number"
-        ? `OPENSSF SCORECARD · ${pkg.scorecard_score.toFixed(1)}/10 (${pkg.scorecard_date || ""})`
-        : "OPENSSF SCORECARD";
+        ? `OpenSSF scorecard · ${pkg.scorecard_score.toFixed(1)} / 10`
+        : "OpenSSF scorecard";
     scSec.appendChild(scHead);
 
     const checks = pkg.scorecard_checks || [];
     if (!checks.length) {
       const none = document.createElement("div");
       none.className = "muted";
-      none.textContent = "No Scorecard check breakdown available for this package repository.";
+      none.textContent = "No Scorecard breakdown available for this repository.";
       scSec.appendChild(none);
     } else {
       for (const chk of checks) {
@@ -1112,8 +1345,8 @@
         name.className = "mono";
         name.textContent = chk.name;
         const score = document.createElement("span");
-        score.className = "mono";
-        score.textContent = chk.score === -1 || chk.score == null ? "N/A" : `${chk.score}/10`;
+        score.className = "tabular-nums";
+        score.textContent = chk.score === -1 || chk.score == null ? "—" : `${chk.score}/10`;
         const reason = document.createElement("span");
         reason.className = "muted";
         reason.textContent = chk.reason || "";
@@ -1123,21 +1356,21 @@
     }
     el.detailDialogBody.appendChild(scSec);
 
-    // Remediation Hint
+    // Remediation
     const remSec = document.createElement("div");
     remSec.className = "drawer-section";
-    const remHead = document.createElement("div");
-    remHead.className = "eyebrow";
-    remHead.textContent = "REMEDIATION GUIDANCE";
+    const remHead = document.createElement("h3");
+    remHead.className = "subhead-title";
+    remHead.textContent = "Remediation";
     const remText = document.createElement("div");
     if (pkg.is_deprecated) {
       remText.textContent = `Replace deprecated '${pkg.name}' with an actively maintained alternative and audit transitive consumers.`;
     } else if (pkg.latest_version && pkg.resolved_version !== pkg.latest_version) {
       remText.textContent = `Upgrade '${pkg.name}' from ${pkg.resolved_version || pkg.spec} to exact pinned ${pkg.latest_version} and regenerate lockfile.`;
     } else if (!pkg.pinned) {
-      remText.textContent = `Pin '${pkg.name}' to an exact version (${pkg.resolved_version || pkg.latest_version || "latest"}) to prevent unexpected minor/patch drift.`;
+      remText.textContent = `Pin '${pkg.name}' to an exact version (${pkg.resolved_version || pkg.latest_version || "latest"}) to prevent unexpected version drift.`;
     } else {
-      remText.textContent = "No version drift detected. Monitor via watch-deps routine for newly published OSV advisories.";
+      remText.textContent = "No version drift detected. Monitor via watch routine for newly published advisories.";
     }
     remSec.append(remHead, remText);
     el.detailDialogBody.appendChild(remSec);
@@ -1149,26 +1382,25 @@
 
   function setView(viewName) {
     state.activeView = viewName;
-    for (const btn of document.querySelectorAll(".results-toolbar [data-view]")) {
+    for (const btn of document.querySelectorAll(".main-card-head [data-view]")) {
       const active = btn.dataset.view === viewName;
-      btn.classList.toggle("is-active", active);
+      btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", String(active));
     }
-    for (const name of ["matrix", "report", "sandbox", "routine"]) {
+    for (const name of ["matrix", "sandbox", "report", "trace"]) {
       const pane = $(`view-${name}`);
       if (pane) pane.classList.toggle("is-hidden", name !== viewName);
     }
-    if (viewName === "routine") {
-      loadWatchRoutine();
-    }
+    el.matrixFilters.classList.toggle("is-hidden", viewName !== "matrix");
   }
 
   function setSeverityFilter(sev) {
     state.severityFilter = sev;
-    for (const btn of el.severityFilterPills.querySelectorAll("[data-sev]")) {
-      btn.classList.toggle("is-active", btn.dataset.sev === sev);
+    el.severityFilterSelect.value = sev;
+    if (state.activeScan) {
+      setView("matrix");
+      renderMatrix(state.activeScan);
     }
-    if (state.activeScan) renderMatrix(state.activeScan);
   }
 
   async function loadScan(scanId) {
@@ -1182,13 +1414,30 @@
         openScanStream(scan.id, scan.target_name);
       } else if (scan.status === "failed") {
         state.activeScan = scan;
-        renderHistory();
-        showFormError(`Scan '${scan.target_name}' failed: ${scan.error_message || "Unknown error"}`);
+        openNewAuditComposer(scan);
+        showFormError(`Audit for '${scan.target_name}' failed: ${scan.error_message || "Unknown error"}`);
       } else {
         renderScan(scan);
       }
     } catch (err) {
       showFormError(err.message);
+    }
+  }
+
+  async function startAuditPayload(payload) {
+    showFormError("");
+    setBusyRunning(true);
+    try {
+      const res = await apiJson("./api/scans", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      const scan = res.scan;
+      await refreshHistory();
+      openScanStream(scan.id, scan.target_name || "target");
+    } catch (err) {
+      showFormError(err.message);
+      setBusyRunning(false);
     }
   }
 
@@ -1207,8 +1456,8 @@
     el.routineRunsList.innerHTML = "";
     if (!runs.length) {
       const empty = document.createElement("div");
-      empty.className = "muted";
-      empty.textContent = "No watch-deps runs recorded yet.";
+      empty.className = "trace-row muted";
+      empty.textContent = "No routine runs recorded yet.";
       el.routineRunsList.appendChild(empty);
       return;
     }
@@ -1219,10 +1468,11 @@
       const out = run.output || {};
       const advs = Array.isArray(out.advisories) ? out.advisories.length : 0;
       const left = document.createElement("div");
-      left.textContent = `${inp.system || "?"}:${inp.package_name || "?"}@${inp.version || "?"} → latest ${out.latest_version || "?"} (${advs} adv, SC ${out.scorecard_score ?? "—"})`;
+      left.className = "mono";
+      left.textContent = `${inp.system || "?"}:${inp.package_name || "?"}@${inp.version || "?"} → ${out.latest_version || "?"} (${advs} adv)`;
       const right = document.createElement("div");
-      right.className = "muted";
-      right.textContent = `${run.status} · ${formatShortTime(run.created_at)}`;
+      right.className = "trace-right";
+      right.textContent = `${capitalize(run.status)} · ${formatShortTime(run.created_at)}`;
       row.append(left, right);
       el.routineRunsList.appendChild(row);
     }
@@ -1234,15 +1484,49 @@
     el.modeManifestBtn.addEventListener("click", () => setInputMode("manifest"));
     el.modeRepoBtn.addEventListener("click", () => setInputMode("repo"));
 
-    el.newScanBtn.addEventListener("click", () => {
-      el.manifestTextarea.focus();
-      el.composerSection?.scrollIntoView?.({ behavior: "smooth" });
-      window.scrollTo({ top: 0, behavior: "smooth" });
+    el.newScanBtn.addEventListener("click", () => openNewAuditComposer(null));
+
+    el.openRoutineTabBtn.addEventListener("click", () => showScreen("routine"));
+
+    el.backToScanBtn.addEventListener("click", () => {
+      if (state.activeScan) showScreen("scan");
     });
 
-    el.openRoutineTabBtn.addEventListener("click", () => {
-      el.resultsSection.classList.remove("is-hidden");
-      setView("routine");
+    el.rescanBtn.addEventListener("click", () => {
+      const scan = state.activeScan;
+      if (!scan) return;
+      const payload = {
+        ecosystem: scan.ecosystem || "auto",
+        deep_sandbox_audit: scan.deep_sandbox_audit !== false,
+      };
+      if (scan.source_type === "github_repo" && scan.repo_url) {
+        payload.repo_url = scan.repo_url;
+      } else if (scan.manifest_text) {
+        payload.manifest_text = scan.manifest_text;
+        if (scan.manifest_filename) payload.manifest_filename = scan.manifest_filename;
+      } else {
+        openNewAuditComposer(scan);
+        return;
+      }
+      startAuditPayload(payload);
+    });
+
+    el.scanOverflowBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = el.scanOverflowMenu.classList.contains("is-hidden");
+      el.scanOverflowMenu.classList.toggle("is-hidden", !willOpen);
+      el.scanOverflowBtn.setAttribute("aria-expanded", String(willOpen));
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#scan-overflow")) {
+        closeOverflowMenu();
+      }
+    });
+
+    el.editManifestBtn.addEventListener("click", () => {
+      closeOverflowMenu();
+      openNewAuditComposer(state.activeScan);
     });
 
     el.clearManifestBtn.addEventListener("click", () => {
@@ -1279,35 +1563,21 @@
         payload.manifest_text = el.manifestTextarea.value;
         if (state.manifestFilename) payload.manifest_filename = state.manifestFilename;
         if (!payload.manifest_text.trim()) {
-          showFormError("Paste a dependency manifest or click a 1-click preset first.");
+          showFormError("Paste a dependency manifest or pick a sample manifest first.");
           return;
         }
       }
-
-      el.runScanBtn.disabled = true;
-      el.runScanBtn.textContent = "Running Audit…";
-      try {
-        const res = await apiJson("./api/scans", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-        const scan = res.scan;
-        await refreshHistory();
-        openScanStream(scan.id, scan.target_name || "target");
-      } catch (err) {
-        showFormError(err.message);
-        el.runScanBtn.disabled = false;
-        el.runScanBtn.textContent = "Run Security Audit";
-      }
+      await startAuditPayload(payload);
     });
 
-    for (const btn of document.querySelectorAll(".results-toolbar [data-view]")) {
+    for (const btn of document.querySelectorAll(".main-card-head [data-view]")) {
       btn.addEventListener("click", () => setView(btn.dataset.view));
     }
 
-    for (const btn of el.severityFilterPills.querySelectorAll("[data-sev]")) {
-      btn.addEventListener("click", () => setSeverityFilter(btn.dataset.sev));
-    }
+    el.severityFilterSelect.addEventListener("change", () => {
+      state.severityFilter = el.severityFilterSelect.value;
+      if (state.activeScan) renderMatrix(state.activeScan);
+    });
 
     el.relationFilter.addEventListener("change", () => {
       state.relationFilter = el.relationFilter.value;
@@ -1323,23 +1593,29 @@
       const text = (state.activeScan && state.activeScan.upgrade_diff) || "";
       try {
         await navigator.clipboard.writeText(text);
-        el.copyDiffBtn.textContent = "Copied!";
-        setTimeout(() => (el.copyDiffBtn.textContent = "Copy Diff"), 1500);
+        el.copyDiffBtn.textContent = "Copied";
+        setTimeout(() => (el.copyDiffBtn.textContent = "Copy diff"), 1500);
       } catch (_err) {
         el.copyDiffBtn.textContent = "Copy failed";
       }
     });
 
     el.deleteScanBtn.addEventListener("click", async () => {
+      closeOverflowMenu();
       if (!state.activeScan) return;
+      const targetName = state.activeScan.target_name || "this audit";
+      if (!window.confirm(`Delete audit for "${targetName}"? This cannot be undone.`)) {
+        return;
+      }
       const id = state.activeScan.id;
       try {
         await apiJson(`./api/scans/${encodeURIComponent(id)}`, { method: "DELETE" });
         state.activeScan = null;
-        el.resultsSection.classList.add("is-hidden");
         await refreshHistory();
         if (state.scans.length) {
-          loadScan(state.scans[0].id);
+          await loadScan(state.scans[0].id);
+        } else {
+          openNewAuditComposer(null);
         }
       } catch (err) {
         showFormError(err.message);
@@ -1350,7 +1626,7 @@
       e.preventDefault();
       el.routineRunBtn.disabled = true;
       el.routineRunStatus.className = "alert-banner";
-      el.routineRunStatus.textContent = "Invoking POST /v1/routines/watch-deps/runs?wait=30 …";
+      el.routineRunStatus.textContent = "Running dependency check…";
       el.routineRunStatus.classList.remove("is-hidden");
       try {
         const res = await apiJson("./api/routines/watch-deps/run", {
@@ -1364,20 +1640,22 @@
         });
         const run = res.run || {};
         el.routineRunStatus.className = "alert-banner is-ok";
-        el.routineRunStatus.textContent = `Routine completed (${run.status}) in ${run.duration_ms || 0} ms.`;
+        el.routineRunStatus.textContent = `Check completed in ${Math.round(run.duration_ms || 0)} ms.`;
         await loadWatchRoutine();
       } catch (err) {
         el.routineRunStatus.className = "alert-banner is-error";
-        el.routineRunStatus.textContent = `Routine call failed: ${err.message}`;
+        el.routineRunStatus.textContent = `Check failed: ${err.message}`;
       } finally {
         el.routineRunBtn.disabled = false;
       }
     });
 
-    // Keyboard shortcuts: Cmd/Ctrl+Enter to submit audit, "/" to focus matrix search
+    // Keyboard shortcuts: Cmd/Ctrl+Enter in composer, "/" to focus matrix search, Escape closes overflow
     document.addEventListener("keydown", (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-        if (!el.runScanBtn.disabled) {
+      if (e.key === "Escape") {
+        closeOverflowMenu();
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        if (state.screen === "composer" && !el.runScanBtn.disabled) {
           el.scanForm.requestSubmit();
         }
       } else if (
@@ -1385,7 +1663,7 @@
         document.activeElement &&
         !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)
       ) {
-        if (!el.resultsSection.classList.contains("is-hidden") && state.activeView === "matrix") {
+        if (state.screen === "scan" && state.activeScan && state.activeView === "matrix") {
           e.preventDefault();
           el.pkgSearchInput.focus();
         }
@@ -1407,29 +1685,32 @@
         apiJson("./api/presets"),
         apiJson("./api/scans?limit=50"),
       ]);
+
       if (health.demo_mode) {
-        el.runtimePill.classList.add("is-demo");
-        el.runtimeLabel.textContent = "Demo mode (offline fixtures)";
-      } else {
-        el.runtimeLabel.textContent = `B3IQ Ready · ${health.model || "b3os/default"}`;
+        el.globalNotice.textContent = "Running in offline demo mode with sample vulnerability fixtures.";
+        el.globalNotice.classList.remove("is-hidden");
       }
+
       state.presets = presetData.presets || [];
       renderPresets();
-      if (state.presets.length && !el.manifestTextarea.value) {
-        el.manifestTextarea.value = state.presets[0].manifest_text;
-        el.ecosystemSelect.value = state.presets[0].ecosystem;
-        state.manifestFilename = state.presets[0].filename;
-      }
       state.scans = scanData.scans || [];
       renderHistory();
+
       const latestCompleted = state.scans.find((s) => s.status === "completed") || state.scans[0];
       if (latestCompleted) {
-        loadScan(latestCompleted.id);
+        await loadScan(latestCompleted.id);
+      } else {
+        openNewAuditComposer(null);
+        if (state.presets.length) {
+          el.manifestTextarea.value = state.presets[0].manifest_text;
+          el.ecosystemSelect.value = state.presets[0].ecosystem;
+          state.manifestFilename = state.presets[0].filename;
+        }
       }
     } catch (err) {
-      el.runtimePill.classList.add("is-error");
-      el.runtimeLabel.textContent = "Gateway check failed";
-      showFormError(`Initialization error: ${err.message}`);
+      el.globalNotice.className = "alert-banner is-error";
+      el.globalNotice.textContent = `Initialization error: ${err.message}`;
+      el.globalNotice.classList.remove("is-hidden");
     }
   }
 

@@ -286,15 +286,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def serve_index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html", media_type="text/html; charset=utf-8")
 
-    @app.get("/b3iq-ui.css", include_in_schema=False)
+    @app.api_route("/b3iq-ui.css", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_b3iq_ui() -> FileResponse:
         return FileResponse(STATIC_DIR / "b3iq-ui.css", media_type="text/css; charset=utf-8")
 
-    @app.get("/styles.css", include_in_schema=False)
+    @app.api_route("/manrope.woff2", methods=["GET", "HEAD"], include_in_schema=False)
+    async def serve_manrope_font() -> FileResponse:
+        return FileResponse(STATIC_DIR / "manrope.woff2", media_type="font/woff2")
+
+    @app.api_route("/geist-mono.woff2", methods=["GET", "HEAD"], include_in_schema=False)
+    async def serve_geist_mono_font() -> FileResponse:
+        return FileResponse(STATIC_DIR / "geist-mono.woff2", media_type="font/woff2")
+
+    @app.api_route("/styles.css", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_styles() -> FileResponse:
         return FileResponse(STATIC_DIR / "styles.css", media_type="text/css; charset=utf-8")
 
-    @app.get("/app.js", include_in_schema=False)
+    @app.api_route("/app.js", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_script() -> FileResponse:
         return FileResponse(STATIC_DIR / "app.js", media_type="application/javascript; charset=utf-8")
 
