@@ -1,8 +1,6 @@
 # Supply Chain Sentinel
 
-**Autonomous OSS dependency, CVE, OpenSSF Scorecard, and Firecracker-isolated manifest security auditor on B3IQ — zero external API keys.**
-
-Paste a `package.json`, `requirements.txt`, `pyproject.toml`, or `Cargo.toml`, or enter any public GitHub repo URL. Sentinel resolves direct and transitive advisories via `io.b3os/deps-dev`, runs static lifecycle-hook and typosquat checks inside a fresh `egress: deny` Firecracker microVM, and persists CycloneDX 1.5 SBOMs, upgrade diffs, and executive briefs in SQLite.
+**Keyless OSS dependency, CVE, OpenSSF Scorecard, and Firecracker-isolated manifest auditor on B3IQ.** Resolves every package through `io.b3os/deps-dev`, runs zero-egress static install-hook inspection inside a disposable Firecracker microVM (`egress: deny`), exports CycloneDX 1.5 SBOMs, and monitors watchlists via B3IQ Routines.
 
 <a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-supply-chain-sentinel">
   <picture>
@@ -12,6 +10,14 @@ Paste a `package.json`, `requirements.txt`, `pyproject.toml`, or `Cargo.toml`, o
   </picture>
 </a>
 
+<br/>
+
+![Supply Chain Sentinel live on B3IQ](./assets/preview.png)
+
+### Live Walkthrough (Captured with B3IQ Render)
+
+![Supply Chain Sentinel animated demo on supply-chain-sentinel.b3iq.app](./assets/demo.gif)
+
 ---
 
 ### Architecture
@@ -20,34 +26,31 @@ Paste a `package.json`, `requirements.txt`, `pyproject.toml`, or `Cargo.toml`, o
 
 | B3IQ Primitive | Role in Supply Chain Sentinel | Keys Needed |
 | :--- | :--- | :--- |
-| **`io.b3os/deps-dev`** | `POST /v1/actions/call` resolves versions, licenses, CVSS v3 advisories, transitive graphs, and OpenSSF Scorecards | None |
-| **`sandbox/inspector`** | Fresh `base` microVM (`1 vCPU`, `512 MiB`, `egress: deny`, `0` secrets) audits hooks/typosquats and deletes in `finally` | None |
-| **Vision Scrape** | `POST /v1/vision/scrape` fetches manifests (`package.json`, `Cargo.toml`, `setup.py`, `build.rs`) while service stays `egress: deny` | None |
-| **Platform Inference** | `b3os/default` writes prioritized remediation plans grounded in verified CVEs and Scorecard checks | None |
-| **Scheduled Routine** | `routines/watch-deps.yaml` checks pinned packages daily at `07:00 UTC` (or on demand from the UI) | None |
-| **Persistent Volume** | `1 GiB` SQLite WAL volume at `/data/sentinel.db` stores scan history, CycloneDX 1.5 SBOMs, and scan-to-scan diffs | None |
+| **`io.b3os/deps-dev`** | Pulls package versions, advisories, CVEs, licenses, and OpenSSF Scorecard metrics | None |
+| **Isolated `base` Sandbox** | Disposable Firecracker microVM (`512 MiB`, `egress: deny`) inspects `postinstall` & manifest risks | None |
+| **Platform Inference** | `b3os/default` writes prioritized upgrade paths and executive SBOM remediation memos | None |
+| **Routine + SQLite Volume** | `watch-deps` routine + `1 GiB` `/data` SQLite audit log + CycloneDX 1.5 SBOM export | None |
 
 ---
 
 ### Quickstart
 
 ```bash
-# Deploy directly from GitHub on B3IQ (zero external secrets)
+# Deploy directly from GitHub on B3IQ (zero secrets required)
 npx b3iq deploy https://github.com/b3-fun/b3-supply-chain-sentinel
 
-# Run tests locally
-uv run --python 3.12 --with-requirements requirements.txt --with pytest pytest -q
-
-# Local preview (live gateway or offline DEMO_MODE=1)
-DEMO_MODE=1 uv run --python 3.12 --with-requirements requirements.txt uvicorn app.main:app --port 8000
+# Or run locally with tests
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
+.venv/bin/pytest -q
+DEMO_MODE=1 .venv/bin/uvicorn app.main:app --port 8000
 ```
 
 <details>
-<summary><strong>API, Static Audit Rules &amp; Evals</strong></summary>
+<summary><strong>API, Manifests & Evals</strong></summary>
 
-- **Static inspector checks:** npm `preinstall`/`install`/`postinstall` shell pipes and credential exfil, PyPI `--extra-index-url` dependency confusion &amp; `setup.py` `cmdclass`/`subprocess`, Cargo `build.rs` shell/network hooks, plaintext `http://` deps, wildcards, unpinned git refs, and Damerau-Levenshtein typosquat candidates.
-- **Endpoints:** `GET /healthz`, `GET /api/presets`, `POST /api/scans`, `GET /api/scans/{id}/stream` (SSE), `GET /api/scans/{id}/sbom.json`, `GET /api/scans/{id}/report.md`, `POST /api/routines/watch-deps/run`, `POST /api/eval`.
-- **Evals:** `b3iq.yaml` wires `evals/cases.jsonl` to `POST /api/eval` (`sbom-triage`).
+- **Supported inputs:** `package.json`, `requirements.txt`, `Cargo.toml`, `go.mod`, or direct package lists (`npm`, `pypi`, `cargo`, `go`).
+- **Endpoints:** `GET /healthz`, `POST /api/scans`, `GET /api/scans/:id/stream` (SSE), `GET /api/scans/:id/sbom.json` (CycloneDX 1.5), `POST /api/eval`.
+- **CI Evals:** `b3iq.yaml` runs `evals/cases.jsonl` verifying CVE/typosquat detection and risk scoring.
 
 </details>
 
