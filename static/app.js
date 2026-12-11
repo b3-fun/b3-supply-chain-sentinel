@@ -22,6 +22,7 @@
     relationFilter: "all",
     searchQuery: "",
     activeEventSource: null,
+    pollTimer: null,
     manifestFilename: null,
     routineLoaded: false,
   };
@@ -35,6 +36,7 @@
     historyList: $("history-list"),
     newScanBtn: $("new-scan-btn"),
     openRoutineTabBtn: $("open-routine-tab-btn"),
+    composerSection: $("composer-section"),
     themeToggleBtn: $("theme-toggle-btn"),
     themeToggleLabel: $("theme-toggle-label"),
     activeTargetSubtitle: $("active-target-subtitle"),
@@ -431,6 +433,10 @@
       state.activeEventSource.close();
       state.activeEventSource = null;
     }
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
   }
 
   function resetTimeline(scanId, target) {
@@ -466,6 +472,38 @@
     resetTimeline(scanId, target);
     const es = new EventSource(`./api/scans/${encodeURIComponent(scanId)}/stream`);
     state.activeEventSource = es;
+    let settled = false;
+
+    const finishCompleted = (scan) => {
+      if (settled) return;
+      settled = true;
+      for (const li of el.stageRail.querySelectorAll("li")) {
+        li.classList.remove("is-active");
+        li.classList.add("is-done");
+      }
+      appendLog("Audit complete. Persisted SBOM & risk matrix to SQLite.");
+      closeStream();
+      el.runScanBtn.disabled = false;
+      el.runScanBtn.textContent = "Run Security Audit";
+      if (scan) {
+        renderScan(scan);
+      }
+      refreshHistory();
+      setTimeout(() => {
+        el.timelineSection.classList.add("is-hidden");
+      }, 1100);
+    };
+
+    const finishFailed = (errText) => {
+      if (settled) return;
+      settled = true;
+      appendLog(`ERROR: ${errText}`);
+      showFormError(errText);
+      closeStream();
+      el.runScanBtn.disabled = false;
+      el.runScanBtn.textContent = "Run Security Audit";
+      refreshHistory();
+    };
 
     es.addEventListener("stage", (ev) => {
       const msg = JSON.parse(ev.data);
@@ -500,43 +538,39 @@
 
     es.addEventListener("completed", (ev) => {
       const msg = JSON.parse(ev.data);
-      const scan = msg.data && msg.data.scan;
-      for (const li of el.stageRail.querySelectorAll("li")) {
-        li.classList.remove("is-active");
-        li.classList.add("is-done");
-      }
-      appendLog("Audit complete. Persisted SBOM & risk matrix to SQLite.");
-      closeStream();
-      el.runScanBtn.disabled = false;
-      el.runScanBtn.textContent = "Run Security Audit";
-      if (scan) {
-        renderScan(scan);
-      }
-      refreshHistory();
-      setTimeout(() => {
-        el.timelineSection.classList.add("is-hidden");
-      }, 1100);
+      finishCompleted(msg.data && msg.data.scan);
     });
 
     es.addEventListener("error", (ev) => {
       if (ev.data) {
         try {
           const msg = JSON.parse(ev.data);
-          const errText = (msg.data && msg.data.message) || "Scan failed.";
-          appendLog(`ERROR: ${errText}`);
-          showFormError(errText);
+          finishFailed((msg.data && msg.data.message) || "Scan failed.");
         } catch (_err) {
-          showFormError("Scan failed with an unexpected error.");
+          finishFailed("Scan failed with an unexpected error.");
         }
-        closeStream();
-        el.runScanBtn.disabled = false;
-        el.runScanBtn.textContent = "Run Security Audit";
-        refreshHistory();
-      } else if (es.readyState === EventSource.CLOSED) {
-        el.runScanBtn.disabled = false;
-        el.runScanBtn.textContent = "Run Security Audit";
       }
     });
+
+    // Lightweight polling fallback guarantees live updates even behind SSE-buffering proxies.
+    state.pollTimer = setInterval(async () => {
+      if (settled) {
+        closeStream();
+        return;
+      }
+      try {
+        const data = await apiJson(`./api/scans/${encodeURIComponent(scanId)}`);
+        const scan = data && data.scan;
+        if (!scan) return;
+        if (scan.status === "completed") {
+          finishCompleted(scan);
+        } else if (scan.status === "failed") {
+          finishFailed(scan.error_message || "Scan failed.");
+        }
+      } catch (_err) {
+        // Ignore transient poll errors while scan is running
+      }
+    }, 750);
   }
 
   // --- Render Completed Scan ---
@@ -1376,7 +1410,7 @@
         el.runtimePill.classList.add("is-demo");
         el.runtimeLabel.textContent = "Demo mode (offline fixtures)";
       } else {
-        el.runtimeLabel.textContent = `B3IQ Ready · ${health.model || "b3iq/default"}`;
+        el.runtimeLabel.textContent = `B3IQ Ready · ${health.model || "b3os/default"}`;
       }
       state.presets = presetData.presets || [];
       renderPresets();
@@ -1387,8 +1421,9 @@
       }
       state.scans = scanData.scans || [];
       renderHistory();
-      if (state.scans.length) {
-        loadScan(state.scans[0].id);
+      const latestCompleted = state.scans.find((s) => s.status === "completed") || state.scans[0];
+      if (latestCompleted) {
+        loadScan(latestCompleted.id);
       }
     } catch (err) {
       el.runtimePill.classList.add("is-error");

@@ -178,7 +178,7 @@ class MockB3IQGateway:
                         200,
                         {
                             "id": "chatcmpl_test",
-                            "model": body.get("model") or "b3iq/default",
+                            "model": body.get("model") or "b3os/default",
                             "choices": [
                                 {
                                     "index": 0,
@@ -546,6 +546,8 @@ def test_full_scan_pipeline_sandbox_isolation_sse_diff_and_exports(tmp_path: Pat
             assert len(gw.created_sandboxes) == 1
             sbx_req = gw.created_sandboxes[0]["body"]
             assert sbx_req["template"] == "base"
+            assert sbx_req["vcpu"] == 1
+            assert sbx_req["memory_mib"] == 512
             assert sbx_req["egress"] == {"mode": "deny"}
             assert "api" not in sbx_req  # zero grant!
             assert gw.deleted_sandboxes == [gw.created_sandboxes[0]["id"]]
@@ -565,7 +567,7 @@ def test_full_scan_pipeline_sandbox_isolation_sse_diff_and_exports(tmp_path: Pat
             infer_calls = [c for c in gw.calls if c["path"] == "/v1/infer/chat/completions"]
             assert len(infer_calls) == 1
             assert infer_calls[0]["auth"] == "Bearer in-sandbox"
-            assert infer_calls[0]["body"]["model"] == "b3iq/default"
+            assert infer_calls[0]["body"]["model"] == "b3os/default"
 
             # Verify CycloneDX 1.5 SBOM JSON & Markdown Report exports
             sbom_resp = client.get(f"/api/scans/{scan_id}/sbom.json")
@@ -783,4 +785,27 @@ def test_demo_mode_cargo_and_validation_errors(tmp_path: Path) -> None:
         assert scan["ecosystem"] == "cargo"
         assert scan["advisory_count"] >= 2
         assert any(f["rule"] == "cargo_build_script_hook" for f in scan["sandbox_audit"]["findings"])
+
+
+def test_extract_pack_error_not_found_from_upstream_error() -> None:
+    import httpx
+    from app.b3iq_client import _extract_error
+
+    resp = httpx.Response(
+        502,
+        json={
+            "error": {
+                "code": "upstream_error",
+                "message": "upstream pack returned 404",
+                "pack_error": {
+                    "code": "not_found",
+                    "message": "deps.dev has no such package",
+                },
+            }
+        },
+    )
+    code, detail = _extract_error(resp)
+    assert code == "not_found"
+    assert "deps.dev" in detail
+
 

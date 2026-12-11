@@ -605,7 +605,7 @@ code {
 
 .code-textarea {
   resize: vertical;
-  min-height: 140px;
+  min-height: 108px;
   line-height: 1.45;
 }
 
@@ -870,11 +870,10 @@ code {
 }
 
 .kpi-sub {
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.35;
   color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* Severity Badges & Bar */
@@ -1411,6 +1410,9 @@ dialog::backdrop {
 @media (max-width: 1160px) {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stage-rail {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .split-grid {
     grid-template-columns: 1fr;

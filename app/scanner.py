@@ -1044,7 +1044,7 @@ class ScanOrchestrator:
         trace: list[dict[str, Any]],
         channel: ScanChannel,
     ) -> tuple[str, str | None]:
-        """Generate an executive SBOM risk report & prioritized remediation plan via b3iq/default."""
+        """Generate an executive SBOM risk report & prioritized remediation plan via b3os/default."""
         channel.publish(
             "stage",
             {

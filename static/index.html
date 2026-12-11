@@ -74,7 +74,7 @@
         <div class="topbar-left">
           <div class="eyebrow">AUTONOMOUS OSS DEPENDENCY &amp; SBOM AUDITOR</div>
           <div class="topbar-subtitle" id="active-target-subtitle">
-            Keyless deps.dev CVE intelligence + OpenSSF Scorecards + isolated Firecracker static inspection
+            deps.dev CVEs · OpenSSF Scorecards · isolated Firecracker static audit
           </div>
         </div>
         <div class="topbar-actions">
@@ -94,7 +94,7 @@
             <div>
               <h2 id="composer-heading" class="panel-title">Audit Target</h2>
               <p class="panel-desc">
-                Paste or drop <code>package.json</code>, <code>requirements.txt</code>, <code>pyproject.toml</code>, or <code>Cargo.toml</code> — or enter any public GitHub repository URL.
+                Paste <code>package.json</code>, <code>requirements.txt</code>, <code>pyproject.toml</code>, or <code>Cargo.toml</code>, or audit a public GitHub repo.
               </p>
             </div>
             <div class="segmented" role="tablist" aria-label="Input mode">
@@ -126,7 +126,7 @@
                 id="manifest-textarea"
                 name="manifest_text"
                 class="code-textarea mono"
-                rows="8"
+                rows="6"
                 spellcheck="false"
                 placeholder='Paste package.json, requirements.txt, pyproject.toml, or Cargo.toml here…'
               ></textarea>
@@ -159,7 +159,7 @@
 
               <label class="checkbox-label">
                 <input type="checkbox" id="deep-sandbox-checkbox" checked>
-                <span>Deep Firecracker sandbox static audit (<code>template: base</code>, <code>egress: deny</code>, 0 secrets)</span>
+                <span>Firecracker static audit (<code>base</code> · <code>egress: deny</code> · 0 secrets)</span>
               </label>
 
               <div class="submit-wrap">
@@ -236,7 +236,7 @@
             </div>
 
             <div class="kpi-tile">
-              <div class="eyebrow">WARDCELL / FIRECRACKER</div>
+              <div class="eyebrow">FIRECRACKER SANDBOX</div>
               <div class="kpi-value mono" id="kpi-sandbox-findings">0 findings</div>
               <div class="kpi-sub mono" id="kpi-sandbox-sub">egress: deny · 0 secrets</div>
             </div>
@@ -361,7 +361,7 @@
               <section class="panel">
                 <div class="panel-head">
                   <div>
-                    <div class="eyebrow">SYNTHESIZED BY B3IQ/DEFAULT</div>
+                    <div class="eyebrow">SYNTHESIZED BY B3OS/DEFAULT</div>
                     <h3 class="panel-title">Executive SBOM Risk Brief</h3>
                   </div>
                 </div>

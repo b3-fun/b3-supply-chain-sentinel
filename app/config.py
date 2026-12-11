@@ -38,7 +38,7 @@ class Settings:
     app_version: str = "1.0.0"
     b3iq_api_url: str = "http://127.0.0.1:7700"
     b3iq_api_key: str = ""
-    b3iq_model: str = "b3iq/default"
+    b3iq_model: str = "b3os/default"
     data_dir: Path = Path("./data")
     demo_mode: bool = False
     sandbox_id: str = ""
@@ -67,9 +67,18 @@ class Settings:
             or ""
         ).strip()
         return cls(
-            b3iq_api_url=os.getenv("B3IQ_API_URL", "http://127.0.0.1:7700").strip().rstrip("/"),
+            b3iq_api_url=(
+                os.getenv("B3IQ_API_URL")
+                or os.getenv("B3OS_API_URL")
+                or "http://127.0.0.1:7700"
+            ).strip().rstrip("/"),
             b3iq_api_key=os.getenv("B3IQ_API_KEY", "").strip(),
-            b3iq_model=os.getenv("B3IQ_MODEL", "b3iq/default").strip() or "b3iq/default",
+            b3iq_model=(
+                os.getenv("B3IQ_MODEL")
+                or os.getenv("B3OS_MODEL")
+                or "b3os/default"
+            ).strip()
+            or "b3os/default",
             data_dir=data_dir,
             demo_mode=_env_bool("DEMO_MODE", False),
             sandbox_id=sandbox_id,

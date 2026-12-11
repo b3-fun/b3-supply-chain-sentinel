@@ -82,12 +82,24 @@ def _extract_error(response: httpx.Response) -> tuple[str, str]:
     if isinstance(payload, dict):
         if isinstance(payload.get("error"), dict):
             err = payload["error"]
-            code = str(err.get("code") or err.get("type") or f"http_{response.status_code}")
-            detail = str(err.get("message") or err.get("detail") or response.reason_phrase)
+            pack_err = err.get("pack_error") if isinstance(err.get("pack_error"), dict) else None
+            pack_code = str(pack_err.get("code") or "") if pack_err else ""
+            raw_code = str(err.get("code") or err.get("type") or f"http_{response.status_code}")
+            code = pack_code if pack_code in {"not_found", "rate_limited"} else raw_code
+            detail = str(
+                (pack_err.get("message") if pack_err else None)
+                or err.get("message")
+                or err.get("detail")
+                or response.reason_phrase
+            )
             return code, detail
-        code = str(payload.get("code") or f"http_{response.status_code}")
+        pack_err = payload.get("pack_error") if isinstance(payload.get("pack_error"), dict) else None
+        pack_code = str(pack_err.get("code") or "") if pack_err else ""
+        raw_code = str(payload.get("code") or f"http_{response.status_code}")
+        code = pack_code if pack_code in {"not_found", "rate_limited"} else raw_code
         detail = str(
-            payload.get("detail")
+            (pack_err.get("message") if pack_err else None)
+            or payload.get("detail")
             or payload.get("message")
             or payload.get("error")
             or response.reason_phrase
@@ -373,7 +385,7 @@ class B3IQClient:
             timeout_s=15.0,
         )
 
-    # --- Inference (b3iq/default) ---
+    # --- Inference (b3os/default) ---
 
     async def chat_completion(
         self,
