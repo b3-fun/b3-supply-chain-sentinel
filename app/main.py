@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Str
 from pydantic import BaseModel, Field
 
 from app.b3iq_client import B3IQClient, B3IQError
+from app.comparison import compare_npm, split_npm_pin
 from app.config import Settings
 from app.db import SentinelDB
 from app.parsers import ManifestParseError
@@ -31,6 +32,10 @@ class CreateScanRequest(BaseModel):
     manifest_filename: str | None = Field(default=None, max_length=256)
     repo_url: str | None = Field(default=None, max_length=512)
     deep_sandbox_audit: bool = True
+
+
+class CompareRequest(BaseModel):
+    spec: str = Field(max_length=343)
 
 
 class RunRoutineRequest(BaseModel):
@@ -102,7 +107,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/presets")
     async def get_presets() -> dict[str, Any]:
+        # Example previews always use bundled metadata, even on a live deployment.
+        # They never make a gateway call or create a saved comparison.
+        examples = []
+        for spec in ("lodash@4.17.15", "axios@0.21.1", "request@2.88.2"):
+            name, version = split_npm_pin(spec)
+            examples.append({
+                "id": f"sample_{name}",
+                "input": {"spec": spec},
+                "output": await compare_npm(app.state.b3iq, name, version, demo=True),
+            })
         return {
+            "comparison_examples": examples,
             "presets": PRESETS,
             "demo_mode": cfg.demo_mode,
             "model": cfg.b3iq_model,
@@ -203,7 +219,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.db.delete_scan(scan_id)
         return {"deleted": True, "id": scan_id}
 
-    # --- Scheduled Watch Routine ---
+    # Compare npm release metadata without submitting code to the sandbox or model.
+    @app.get("/api/npm-comparisons")
+    async def list_comparisons() -> dict[str, Any]:
+        return {"runs": app.state.db.list_routine_runs("npm-comparison", limit=12)}
+
+    @app.post("/api/npm-comparisons")
+    async def compare_package(body: CompareRequest) -> dict[str, Any]:
+        started = time.perf_counter()
+        try:
+            name, version = split_npm_pin(body.spec)
+            output = await compare_npm(app.state.b3iq, name, version, demo=cfg.demo_mode)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except B3IQError as exc:
+            message = ("Package or release unavailable. Check the exact name and version."
+                       if exc.status == 404 else "Could not confirm both releases. Try again later.")
+            raise HTTPException(status_code=404 if exc.status == 404 else 502, detail=message) from exc
+        run = app.state.db.record_routine_run(
+            run_id=f"compare_{uuid.uuid4().hex[:12]}",
+            routine_name="npm-comparison",
+            input_payload={"spec": f"{name}@{version}"},
+            status="completed" if output["changes"] is not None else "partial",
+            output=output,
+            duration_ms=round((time.perf_counter() - started) * 1000, 2),
+        )
+        return {"run": run}
+
+    # --- On-demand project scorecard routine ---
 
     @app.get("/api/routines/watch-deps")
     async def get_watch_routine() -> dict[str, Any]:
@@ -211,7 +254,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "name": "watch-deps",
             "file": "routines/watch-deps.yaml",
-            "schedule": "0 0 7 * * * (UTC daily)",
+            "schedule": "Manual only",
             "definition": yaml_text,
             "runs": app.state.db.list_routine_runs("watch-deps", limit=20),
         }

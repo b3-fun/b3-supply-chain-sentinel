@@ -1,5 +1,5 @@
 name: watch-deps
-description: Scheduled keyless dependency advisory, deprecation, and OpenSSF Scorecard check via io.b3os/deps-dev.
+description: On-demand keyless dependency advisory, deprecation, and OpenSSF Scorecard check via io.b3os/deps-dev.
 inputs:
   type: object
   additionalProperties: false
@@ -22,18 +22,6 @@ inputs:
     project:
       type: string
       default: github.com/lodash/lodash
-triggers:
-  - type: cron
-    id: daily_advisory_watch
-    cron: "0 0 7 * * *"
-    tz: UTC
-    catch_up: latest
-    overlap: skip
-    with:
-      system: npm
-      package_name: lodash
-      version: 4.17.15
-      project: github.com/lodash/lodash
 defaults:
   durability: ephemeral
   timeout_ms: 30000

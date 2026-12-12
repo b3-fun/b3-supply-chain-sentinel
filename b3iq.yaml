@@ -1,6 +1,6 @@
 version: 1
 name: supply-chain-sentinel
-description: Autonomous OSS dependency, CVE, OpenSSF Scorecard, and Firecracker-isolated manifest security auditor powered by keyless io.b3os/deps-dev and b3os/default.
+description: Compare npm releases, audit manifests for published advisories and export a CycloneDX SBOM.
 
 infer:
   models:
@@ -23,7 +23,7 @@ sandboxes:
 volumes:
   scans:
     size_gib: 1
-    description: SQLite scan history, SBOM snapshots, and CVE alerts
+    description: SQLite scan history, SBOM snapshots and npm release comparisons
 
 services:
   - name: sentinel

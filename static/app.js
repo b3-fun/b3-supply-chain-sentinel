@@ -37,7 +37,10 @@
     activeEventSource: null,
     pollTimer: null,
     manifestFilename: null,
-    routineLoaded: false,
+    compareRuns: [],
+    comparisonRead: 0,
+    selectedComparison: null,
+    compareRevision: 0,
     demoMode: false,
   };
 
@@ -217,7 +220,17 @@
     return str ? str.charAt(0).toUpperCase() + str.slice(1).toLowerCase() : "";
   }
 
+  function packageTier(pkg) {
+    // A missing lookup or substituted default tells us nothing about the requested version.
+    if (!pkg.resolved_version || !Array.isArray(pkg.advisories) ||
+        pkg.flags?.some(f => /^(?:not_found_on_deps_dev|(?:version_)?lookup_error|resolved_to_default_version)/.test(f))) {
+      return "unknown";
+    }
+    return pkg.severity || "unknown";
+  }
+
   function severityTone(sev) {
+    if (!sev || sev === "unknown") return "quiet";
     switch (String(sev || "").toLowerCase()) {
       case "critical": return "error";
       case "high": return "high";
@@ -228,6 +241,7 @@
   }
 
   function severityIcon(sev) {
+    if (!sev || sev === "unknown") return ICONS.info;
     switch (String(sev || "").toLowerCase()) {
       case "critical": return ICONS.shieldAlert;
       case "high":
@@ -244,7 +258,7 @@
       case "medium": return "Medium";
       case "low": return "Low";
       case "clean": return "Clean";
-      default: return capitalize(sev || "Clean");
+      default: return "Unverified";
     }
   }
 
@@ -339,15 +353,15 @@
     el.openRoutineTabBtn.classList.toggle("active", isRoutine);
 
     if (isComposer) {
-      el.pageTitle.textContent = "New dependency audit";
+      el.pageTitle.textContent = "Check dependencies";
       el.pageLead.textContent =
-        "Analyze manifests or public GitHub repositories for CVEs, OpenSSF scorecards, and static risks.";
+        "Find advisories and risky scripts in a manifest or public repository.";
       setHeaderStatus(state.demoMode ? "warning" : "live", state.demoMode ? "Demo" : "Ready");
     } else if (isRoutine) {
-      el.pageTitle.textContent = "Watch routine";
-      el.pageLead.textContent = "Scheduled daily dependency checks and on-demand package verification.";
-      setHeaderStatus("live", "Daily");
-      loadWatchRoutine();
+      el.pageTitle.textContent = "Compare npm releases";
+      el.pageLead.textContent = "Check advisories, licenses and deprecation without running package code.";
+      updateComparisonMode();
+      loadComparisons();
     } else if (state.activeScan) {
       updateScanHeader(state.activeScan);
     }
@@ -370,7 +384,7 @@
     } else if (scan.status === "running" || scan.status === "queued") {
       setHeaderStatus("warning", "Scanning");
     } else {
-      setHeaderStatus("live", "Ready");
+      setHeaderStatus(state.demoMode ? "quiet" : "live", state.demoMode ? "Sample data" : "Ready");
     }
   }
 
@@ -383,6 +397,7 @@
       } else {
         setInputMode("manifest");
         el.manifestTextarea.value = prefillScan.manifest_text || "";
+        updateManifestSummary();
         el.ecosystemSelect.value = prefillScan.ecosystem || "auto";
         state.manifestFilename = prefillScan.manifest_filename || null;
       }
@@ -390,6 +405,7 @@
     } else {
       setInputMode("manifest");
       el.manifestTextarea.value = "";
+      updateManifestSummary();
       el.repoUrlInput.value = "";
       el.ecosystemSelect.value = "auto";
       state.manifestFilename = null;
@@ -426,10 +442,10 @@
 
   // --- Sortable Table ---
 
-  function sortTableByButton(button) {
+  function sortTableByButton(button, order) {
     const th = button.closest("th");
     if (!th) return;
-    const direction = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+    const direction = order || (th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending");
     for (const header of el.depTable.tHead.rows[0].cells) {
       header.removeAttribute("aria-sort");
     }
@@ -567,6 +583,37 @@
     }
   }
 
+  function updateManifestSummary() {
+    const source = el.manifestTextarea.value.trim();
+    const summary = $("manifest-summary");
+    summary.textContent = "";
+    if (!source) return;
+    const lines = source.split(/\r?\n/);
+    if (source.startsWith("{")) {
+      try {
+        const pkg = JSON.parse(source);
+        const groups = [["dependencies","direct"],["devDependencies","dev"],["peerDependencies","peer"],["optionalDependencies","optional"]];
+        const counts = groups.map(([field]) => Object.keys(pkg[field] || {}).length);
+        const total = counts.reduce((a,b) => a+b, 0);
+        if (total) {
+          groups.forEach(([,label], i) => {
+            const entry = document.createElement("span");
+            entry.textContent = `${counts[i]} ${label}`;
+            entry.style.setProperty("--share", `${100 * counts[i] / total}%`);
+            summary.append(entry);
+          });
+          return;
+        }
+      } catch {
+        summary.textContent = "Incomplete JSON. Check brackets and commas.";
+        return;
+      }
+    }
+    summary.textContent = `${lines.length} lines · ${new Blob([source]).size.toLocaleString()} bytes`;
+  }
+
+  el.manifestTextarea.addEventListener("input", updateManifestSummary);
+
   function renderPresets() {
     el.presetChips.innerHTML = "";
     for (const preset of state.presets) {
@@ -579,6 +626,7 @@
       btn.addEventListener("click", () => {
         setInputMode("manifest");
         el.manifestTextarea.value = preset.manifest_text;
+        updateManifestSummary();
         el.ecosystemSelect.value = preset.ecosystem;
         state.manifestFilename = preset.filename;
         showFormError("");
@@ -596,7 +644,7 @@
     if (!state.scans.length) {
       const empty = document.createElement("div");
       empty.className = "empty-rail";
-      empty.textContent = "No audits yet. Click New audit to analyze a manifest.";
+      empty.textContent = "No saved audits";
       el.historyList.appendChild(empty);
       return;
     }
@@ -618,7 +666,7 @@
       name.textContent = s.target_name || "Untitled audit";
 
       const badge = document.createElement("span");
-      const sev = s.status === "failed" ? "critical" : s.severity || "clean";
+      const sev = s.status === "failed" ? "critical" : s.severity || "unknown";
       badge.className = "b3-pill history-score";
       badge.dataset.tone = severityTone(sev);
       badge.textContent = s.status === "completed" ? `${Math.round(s.risk_score)}` : capitalize(s.status);
@@ -820,6 +868,13 @@
   // --- Render Completed or Failed Scan ---
 
   function renderScan(scan, { keepTimeline = false } = {}) {
+    if (state.activeScan?.id !== scan.id) {
+      state.searchQuery = el.pkgSearchInput.value = "";
+      state.severityFilter = el.severityFilterSelect.value = "all";
+      setView("matrix");
+    }
+    $("affected").textContent = "—";
+    $("audited").textContent = "";
     state.activeScan = scan;
     showScreen("scan", { keepTimeline });
 
@@ -876,45 +931,44 @@
 
     // KPI 1: Risk Score
     const risk = Math.round(Number(scan.risk_score || 0));
-    const sev = scan.severity || "clean";
-    el.kpiRiskScore.textContent = String(risk);
+    const rows = scan.packages || [];
+    const counts = {critical:0, high:0, medium:0, low:0, clean:0, unknown:0};
+    const affected = new Set();
+    for (const pkg of rows) {
+      const tier = packageTier(pkg);
+      counts[tier]++;
+      if (pkg.advisories?.length && tier !== "unknown") affected.add(pkg.name);
+    }
+    const unverified = counts.unknown + Math.max(0, (scan.total_packages || 0) - rows.length);
+    const incomplete = !rows.length || unverified > 0 || scan.risk_score == null;
+    const sev = incomplete && (!scan.severity || scan.severity === "clean") ? "unknown" : scan.severity;
+    el.kpiRiskScore.textContent = sev === "unknown" ? "—" : String(risk);
     el.kpiSeverityBadge.className = "b3-pill";
     el.kpiSeverityBadge.dataset.tone = severityTone(sev);
     el.kpiSeverityBadge.innerHTML = `${severityIcon(sev)}<span>${escapeHtml(formatSeverityLabel(sev))}</span>`;
     el.kpiTargetMeta.textContent = `${scan.total_packages || 0} packages · ${scan.direct_count || 0} direct · ${scan.transitive_count || 0} transitive`;
 
-    // KPI 2: Vulnerabilities & explicit severity breakdown
-    const cveCount = Number(scan.advisory_count || 0);
-    el.kpiCvesTotal.textContent = `${cveCount} CVE${cveCount === 1 ? "" : "s"}`;
-
-    const counts = scan.counts || { critical: 0, high: 0, medium: 0, low: 0, clean: 0 };
-    const total = Math.max(1, Object.values(counts).reduce((a, b) => a + b, 0));
-    el.sevBar.innerHTML = "";
-    const legendParts = [];
-    const tierMeta = [
-      ["critical", "Critical"],
-      ["high", "High"],
-      ["medium", "Med"],
-      ["low", "Low"],
-      ["clean", "Clean"],
-    ];
-
-    for (const [tier, label] of tierMeta) {
-      const c = Number(counts[tier] || 0);
-      if (c > 0) {
-        const seg = document.createElement("button");
-        seg.type = "button";
-        seg.className = `sev-seg ${tier}`;
-        seg.style.flex = String(c / total);
-        seg.title = `Filter ${label}: ${c}`;
-        seg.setAttribute("aria-label", `Filter ${label} packages (${c})`);
-        seg.addEventListener("click", () => setSeverityFilter(tier));
-        el.sevBar.appendChild(seg);
-        legendParts.push(`${c} ${label}`);
-      }
+    const packages = new Set(rows.map(p => p.name));
+    $("affected").textContent = !rows.length || (!affected.size && incomplete) ? "—" : String(affected.size);
+    $("audited").textContent = rows.length ? `of ${packages.size}` : "";
+    el.kpiCvesTotal.textContent = [
+      scan.advisory_count == null || !rows.length ? "Count unavailable" :
+        `${scan.advisory_count} unique ${scan.advisory_count === 1 ? "advisory" : "advisories"}`,
+      unverified ? `${unverified} unverified` : ""
+    ].filter(Boolean).join(" · ");
+    el.sevBar.replaceChildren();
+    const peak = Math.max(...Object.values(counts), 1);
+    for (const [tier, count] of Object.entries(counts)) {
+      if (!count) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.tier = tier;
+      button.className = "sev-seg";
+      button.innerHTML = `<span>${formatSeverityLabel(tier)}</span><b>${count}</b><i aria-hidden="true"></i>`;
+      button.style.setProperty("--share", `${100 * count / peak}%`);
+      button.addEventListener("click", () => setSeverityFilter(state.severityFilter === tier ? "all" : tier));
+      el.sevBar.appendChild(button);
     }
-    el.sevCounts.textContent = legendParts.length ? legendParts.join(" · ") : "No packages audited";
-
     updateSeverityFilterOptions(counts);
 
     // KPI 3: OpenSSF Scorecard
@@ -935,13 +989,13 @@
 
     // KPI 4: Sandbox Audit
     const sbx = scan.sandbox_audit;
-    if (sbx && sbx.status !== "error") {
+    if (sbx && ["completed", "completed_demo"].includes(sbx.status)) {
       const fc = sbx.findings_count ?? (sbx.findings ? sbx.findings.length : 0);
       el.kpiSandboxFindings.textContent = fc === 0 ? "Passed" : `${fc} finding${fc === 1 ? "" : "s"}`;
       el.kpiSandboxSub.textContent =
         fc === 0
-          ? "Isolated microVM · All checks passed"
-          : `Isolated microVM · ${fc} finding${fc === 1 ? "" : "s"} verified`;
+          ? "No script findings"
+          : "Review the findings";
     } else if (sbx && sbx.status === "error") {
       el.kpiSandboxFindings.textContent = "Error";
       el.kpiSandboxSub.textContent = "Isolated microVM check failed";
@@ -962,7 +1016,7 @@
       left.innerHTML = `<strong>Changes since previous audit</strong> · <span class="tabular-nums">${escapeHtml(deltaStr)}</span>`;
       const right = document.createElement("div");
       right.className = "muted tabular-nums";
-      right.textContent = `+${(d.added || []).length} added · -${(d.removed || []).length} removed · ${(d.version_changed || []).length} updated · +${(d.new_advisories || []).length} new CVEs · -${(d.resolved_advisories || []).length} resolved`;
+      right.textContent = `+${(d.added || []).length} added · -${(d.removed || []).length} removed · ${(d.version_changed || []).length} updated · +${(d.new_advisories || []).length} new advisories · -${(d.resolved_advisories || []).length} resolved`;
       el.sbomDiffBanner.append(left, right);
       el.sbomDiffBanner.classList.remove("is-hidden");
     } else {
@@ -983,6 +1037,7 @@
       medium: `Medium (${counts.medium || 0})`,
       low: `Low (${counts.low || 0})`,
       clean: `Clean (${counts.clean || 0})`,
+      unknown: `Unverified (${counts.unknown || 0})`,
     };
     for (const opt of el.severityFilterSelect.options) {
       if (labels[opt.value]) opt.textContent = labels[opt.value];
@@ -993,7 +1048,7 @@
     const packages = scan.packages || [];
     const q = state.searchQuery.trim().toLowerCase();
     const filtered = packages.filter((pkg) => {
-      if (state.severityFilter !== "all" && pkg.severity !== state.severityFilter) return false;
+      if (state.severityFilter !== "all" && packageTier(pkg) !== state.severityFilter) return false;
       if (q) {
         const hay = [
           pkg.name,
@@ -1012,6 +1067,10 @@
       return true;
     });
 
+    for (const button of el.sevBar.children) {
+      button.setAttribute("aria-pressed", String(button.dataset.tier === state.severityFilter));
+    }
+    el.sevCounts.textContent = `${filtered.length} of ${packages.length} shown`;
     el.depTableBody.innerHTML = "";
     el.matrixEmptyState.textContent =
       scan.status === "failed"
@@ -1054,14 +1113,15 @@
       // Col 2: Current -> Latest
       const tdVer = document.createElement("td");
       tdVer.className = "mono version-cell";
-      const curr = pkg.resolved_version || pkg.spec || "—";
+      const curr = pkg.resolved_version || "—";
       const latest = pkg.latest_version || "—";
       tdVer.dataset.value = curr;
-      if (pkg.latest_version && curr !== latest) {
-        tdVer.innerHTML = `${escapeHtml(curr)}<span class="ver-arrow">→</span>${escapeHtml(latest)}`;
-      } else {
-        tdVer.textContent = curr;
-      }
+      tdVer.textContent = packageTier(pkg) === "unknown" ? "Unverified" : curr;
+      const tdLatest = document.createElement("td");
+      tdLatest.className = "mono latest";
+      tdLatest.dataset.value = latest;
+      tdLatest.textContent = latest;
+      tdLatest.title = "Published version. Check the advisory for a confirmed fix.";
 
       // Col 3: Advisories (crisp tabular-nums text, NO heavy bordered pill)
       const advs = pkg.advisories || [];
@@ -1081,7 +1141,7 @@
             : `${advs.length} ${advs.length === 1 ? "advisory" : "advisories"}`;
       } else {
         advSpan.className = "cve-text is-zero";
-        advSpan.textContent = "0";
+        advSpan.textContent = packageTier(pkg) === "unknown" ? "—" : "0";
       }
       tdAdv.appendChild(advSpan);
 
@@ -1133,7 +1193,7 @@
         tag.innerHTML = `${ICONS.triangleAlert}<span>${sbxFindings.length}</span>`;
         tag.title = `${sbxFindings.length} sandbox finding${sbxFindings.length === 1 ? "" : "s"}`;
         tdSbx.appendChild(tag);
-      } else if (scan.sandbox_audit && scan.sandbox_audit.status !== "error") {
+      } else if (["completed", "completed_demo"].includes(scan.sandbox_audit?.status)) {
         const icon = document.createElement("span");
         icon.className = "sandbox-check";
         icon.setAttribute("role", "img");
@@ -1151,16 +1211,19 @@
       // Col 7: Risk (the ONLY colored .b3-pill per row for instantaneous visual scanning)
       const tdRisk = document.createElement("td");
       tdRisk.dataset.value = String(pkg.risk_score || 0);
-      const sevLevel = pkg.severity || "clean";
+      const sevLevel = packageTier(pkg);
       const sevBadge = document.createElement("span");
       sevBadge.className = "b3-pill tabular-nums";
       sevBadge.dataset.tone = severityTone(sevLevel);
       sevBadge.innerHTML = `${severityIcon(sevLevel)}<span>${escapeHtml(formatSeverityLabel(sevLevel))} · ${Number(pkg.risk_score || 0).toFixed(0)}</span>`;
+      if (sevLevel === "unknown") sevBadge.textContent = "Unverified";
       tdRisk.appendChild(sevBadge);
 
-      tr.append(thPkg, tdVer, tdAdv, tdSc, tdLic, tdSbx, tdRisk);
+      tr.append(thPkg, tdVer, tdLatest, tdAdv, tdSc, tdLic, tdSbx, tdRisk);
       el.depTableBody.appendChild(tr);
     }
+    const current = el.depTable.querySelector("th[aria-sort]");
+    if (current) sortTableByButton(current.querySelector("button"), current.getAttribute("aria-sort"));
   }
 
   function renderReportAndDiff(scan) {
@@ -1330,6 +1393,7 @@
   // --- Package Inspector Modal Drawer ---
 
   function openPackageDrawer(pkg) {
+    const unverified = packageTier(pkg) === "unknown";
     const relLabel = pkg.relation === "INDIRECT" ? "Transitive dependency" : "Direct dependency";
     el.detailDialogEyebrow.textContent = `${pkg.ecosystem} · ${relLabel} · ${pkg.section || "dependencies"}`;
     el.detailDialogTitle.textContent = `${pkg.name}@${pkg.resolved_version || pkg.spec || "?"}`;
@@ -1341,8 +1405,8 @@
     const summaryGrid = document.createElement("div");
     summaryGrid.className = "drawer-grid";
     const metaRows = [
-      ["Risk & severity", `${Number(pkg.risk_score || 0).toFixed(0)} / 100 · ${formatSeverityLabel(pkg.severity)}`],
-      ["Version drift", `${pkg.resolved_version || pkg.spec || "—"} → ${pkg.latest_version || "—"}`],
+      ["Risk & severity", packageTier(pkg) === "unknown" ? "Unable to verify requested version" : `${Number(pkg.risk_score || 0).toFixed(0)} / 100 · ${formatSeverityLabel(pkg.severity)}`],
+      [unverified ? "Requested version" : "Checked → latest release", unverified ? pkg.spec || "—" : `${pkg.resolved_version} → ${pkg.latest_version || "—"}`],
       ["Licenses", (pkg.licenses || []).join(", ") || "Unknown"],
       ["Dependency graph", `${pkg.direct_deps_count || 0} direct · ${pkg.indirect_deps_count || 0} transitive`],
     ];
@@ -1353,6 +1417,19 @@
       summaryGrid.appendChild(cell);
     }
     overview.appendChild(summaryGrid);
+    if (pkg.ecosystem === "npm" && !unverified && pkg.resolved_version) {
+      const compare = document.createElement("button");
+      compare.type = "button";
+      compare.className = "b3-btn b3-btn-raised";
+      compare.id = "compare-package";
+      compare.textContent = "Compare this release";
+      compare.addEventListener("click", () => {
+        el.detailDialog.close();
+        showScreen("routine");
+        setCompareInput(`${pkg.name}@${pkg.resolved_version}`);
+      });
+      overview.appendChild(compare);
+    }
 
     if (pkg.is_deprecated) {
       const depAlert = document.createElement("div");
@@ -1395,7 +1472,12 @@
     advHead.textContent = `Security advisories (${(pkg.advisories || []).length})`;
     advSec.appendChild(advHead);
 
-    if (!(pkg.advisories || []).length) {
+    if (unverified) {
+      advHead.textContent = "Advisory coverage unavailable";
+      const note = document.createElement("p");
+      note.textContent = "The lookup did not verify the requested version. Its advisory status is unknown.";
+      advSec.appendChild(note);
+    } else if (!(pkg.advisories || []).length) {
       const none = document.createElement("div");
       none.className = "muted";
       none.textContent = "No known advisories for this version.";
@@ -1496,14 +1578,18 @@
     remHead.className = "subhead-title";
     remHead.textContent = "Remediation";
     const remText = document.createElement("div");
-    if (pkg.is_deprecated) {
+    if (unverified) {
+      remText.textContent = "Check the package name and version, then retry the audit.";
+    } else if (pkg.is_deprecated) {
       remText.textContent = `Replace deprecated '${pkg.name}' with an actively maintained alternative and audit transitive consumers.`;
     } else if (pkg.latest_version && pkg.resolved_version !== pkg.latest_version) {
-      remText.textContent = `Upgrade '${pkg.name}' from ${pkg.resolved_version || pkg.spec} to exact pinned ${pkg.latest_version} and regenerate lockfile.`;
+      remText.textContent = `Review the advisory ranges and compatibility before updating ${pkg.name}. The latest release is ${pkg.latest_version}.`;
+    } else if (pkg.advisories?.length) {
+      remText.textContent = "Check affected ranges and available fixes in the advisories above.";
     } else if (!pkg.pinned) {
       remText.textContent = `Pin '${pkg.name}' to an exact version (${pkg.resolved_version || pkg.latest_version || "latest"}) to prevent unexpected version drift.`;
     } else {
-      remText.textContent = "No version drift detected. Monitor via watch routine for newly published advisories.";
+      remText.textContent = "The checked version matches the registry default. Re-scan to refresh advisory data.";
     }
     remSec.append(remHead, remText);
     el.detailDialogBody.appendChild(remSec);
@@ -1573,12 +1659,152 @@
     }
   }
 
+  function updateComparisonMode() {
+    if (state.screen !== "routine") return;
+    setHeaderStatus(state.demoMode ? "warning" : "live", state.demoMode ? "Demo" : "Ready");
+    $("compare-btn").textContent = state.demoMode ? "Run demo" : "Check live";
+  }
+
+  function markComparison(id) {
+    state.selectedComparison = id;
+    for (const row of document.querySelectorAll(".comparison-layout button[data-id]")) {
+      const selected = row.dataset.id === id;
+      row.classList.toggle("active", selected);
+      row.setAttribute("aria-pressed", String(selected));
+    }
+  }
+
+  function setCompareInput(spec) {
+    state.compareRevision++;
+    $("compare-spec").value = spec;
+    markComparison(null);
+    $("compare-result").hidden = true;
+    $("compare-status").textContent = "";
+    $("compare-spec").focus();
+  }
+
+  function renderExamples(examples) {
+    const list = document.querySelector(".compare-samples");
+    for (const run of examples) {
+      const { package: name, requested, latest } = run.output;
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "b3-nav-item";
+      item.dataset.id = run.id;
+      item.innerHTML = `<span class="example-name">${escapeHtml(name)}</span>
+        <span class="mono">${escapeHtml(requested.version)} → ${escapeHtml(latest.version)}</span>`;
+      item.addEventListener("click", () => showComparison(run));
+      list.appendChild(item);
+    }
+    list.closest("section").hidden = !examples.length;
+    if (examples.length) showComparison(examples[0]);
+  }
+
+  function showComparison(run) {
+    state.compareRevision++;
+    const { requested, latest, changes, demo_mode, package: name } = run.output;
+    const same = requested.version === latest.version;
+    const source = demo_mode ? "Sample data · offline" : `deps.dev · ${formatShortTime(run.created_at)}`;
+    const releases = [requested, latest];
+    const max = Math.max(1, ...releases.map(r => r.advisories?.length || 0));
+    const chart = releases.map((release, i) => {
+      const count = release.advisories?.length;
+      const width = 100 * (count || 0) / max;
+      const status = release.deprecated === null ? "Deprecation unknown" : release.deprecated ? "Deprecated" : "Not deprecated";
+      return `<div class="compare-release">
+        <span class="b3-label">${i ? "Registry default" : "Selected version"}</span>
+        <strong class="mono">${escapeHtml(release.version)}</strong>
+        <div class="compare-track" aria-hidden="true" ${count == null ? "hidden" : ""}><i style="width:${width}%"></i></div>
+        <b>${count == null ? "Advisories unknown" : count + (count === 1 ? " advisory" : " advisories")}</b>
+        <span class="muted">License · ${escapeHtml(release.licenses.join(", ") || "Unknown")}</span>
+        <span class="${release.deprecated ? "tag-deprecated" : "muted"}">${status}</span>
+      </div>`;
+    }).join("");
+    const groups = changes ? [
+      [`Only on ${escapeHtml(requested.version)}`, changes.only_requested],
+      ["On both versions", changes.both],
+      [`Only on ${escapeHtml(latest.version)}`, changes.only_latest],
+    ] : [];
+    const rows = groups.flatMap(([label, ids]) => ids.map(id => `<li>
+        <span>${label}</span>
+        ${demo_mode ? `<span class="mono">${escapeHtml(id)}</span>` :
+          `<a href="https://osv.dev/vulnerability/${encodeURIComponent(id)}" class="mono cve-link" target="_blank" rel="noopener noreferrer">${escapeHtml(id)} ↗</a>`}
+      </li>`)).join("");
+    const note = demo_mode ? "Illustrative metadata only. Verify current advisories before updating."
+      : !changes ? "Missing advisory data. The change is unknown."
+      : same ? "Your version matches the registry default."
+      : rows ? "Review compatibility and each advisory before updating." : "No advisories listed for either release.";
+    $("compare-result").innerHTML = `
+      <div class="subhead-row"><h2 class="panel-title mono">${escapeHtml(name)}</h2>
+        <span class="b3-pill" data-tone="${demo_mode ? "warning" : "quiet"}">${source}</span></div>
+      <div class="compare-releases">${chart}</div>
+      <ul class="compare-advisories">${rows}</ul>
+      <p class="panel-desc">${note}</p>`;
+    $("compare-result").hidden = false;
+    markComparison(run.id);
+    $("compare-spec").value = run.input.spec;
+    $("compare-status").textContent = "";
+  }
+
+  function renderComparisons() {
+    const list = $("compare-list");
+    list.replaceChildren();
+    $("saved-comparisons").hidden = !state.compareRuns.length;
+    for (const run of state.compareRuns) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "b3-nav-item";
+      item.dataset.id = run.id;
+      item.innerHTML = `<strong class="mono">${escapeHtml(run.input.spec)}</strong>
+        <span class="b3-label">${run.output.demo_mode ? "Demo · " : ""}${formatShortTime(run.created_at)}</span>`;
+      item.addEventListener("click", () => showComparison(run));
+      list.appendChild(item);
+    }
+    markComparison(state.selectedComparison);
+  }
+
+  async function loadComparisons() {
+    const read = ++state.comparisonRead;
+    try {
+      const { runs } = await apiJson("./api/npm-comparisons");
+      if (read !== state.comparisonRead) return;
+      state.compareRuns = runs;
+      renderComparisons();
+    } catch {
+      if (read === state.comparisonRead) {
+        $("saved-comparisons").hidden = false;
+        $("compare-list").textContent = "History unavailable.";
+      }
+    }
+  }
+
+  async function compareRelease(event) {
+    event.preventDefault();
+    const spec = $("compare-spec").value.trim();
+    if ($("compare-btn").disabled) return;
+    $("compare-result").hidden = true;
+    const revision = ++state.compareRevision;
+    markComparison(null);
+    $("compare-status").textContent = state.demoMode ? "Loading sample data…" : "Checking deps.dev…";
+    $("compare-btn").disabled = true;
+    try {
+      const { run } = await apiJson("./api/npm-comparisons", { method: "POST", body: JSON.stringify({ spec }) });
+      state.comparisonRead += 1;
+      state.compareRuns = [run, ...state.compareRuns.filter(r => r.id !== run.id)].slice(0, 12);
+      renderComparisons();
+      if (revision === state.compareRevision) showComparison(run);
+    } catch (err) {
+      if (revision === state.compareRevision) $("compare-status").textContent = err.message;
+    } finally {
+      $("compare-btn").disabled = false;
+    }
+  }
+
   async function loadWatchRoutine() {
     try {
       const data = await apiJson("./api/routines/watch-deps");
       el.routineYamlPre.textContent = data.definition || "# routines/watch-deps.yaml";
       renderRoutineRuns(data.runs || []);
-      state.routineLoaded = true;
     } catch (err) {
       el.routineYamlPre.textContent = `# Failed to load routine: ${err.message}`;
     }
@@ -1633,6 +1859,16 @@
 
     el.newScanBtn.addEventListener("click", () => openNewAuditComposer(null));
     el.openRoutineTabBtn.addEventListener("click", () => showScreen("routine"));
+    $("project-routine").addEventListener("toggle", () => {
+      if ($("project-routine").open) loadWatchRoutine();
+    });
+    $("compare-form").addEventListener("submit", compareRelease);
+    $("compare-spec").addEventListener("input", () => {
+      state.compareRevision++;
+      markComparison(null);
+      $("compare-result").hidden = true;
+      $("compare-status").textContent = "";
+    });
 
     el.backToScanBtn.addEventListener("click", () => {
       if (state.activeScan) showScreen("scan");
@@ -1678,6 +1914,7 @@
 
     el.clearManifestBtn.addEventListener("click", () => {
       el.manifestTextarea.value = "";
+      updateManifestSummary();
       state.manifestFilename = null;
       showFormError("");
     });
@@ -1687,6 +1924,7 @@
       if (!file) return;
       state.manifestFilename = file.name;
       el.manifestTextarea.value = await file.text();
+      updateManifestSummary();
       if (file.name.endsWith(".json")) el.ecosystemSelect.value = "npm";
       else if (file.name.toLowerCase().includes("cargo")) el.ecosystemSelect.value = "cargo";
       else el.ecosystemSelect.value = "pypi";
@@ -1829,6 +2067,10 @@
 
   async function init() {
     initTheme();
+    const narrow = matchMedia("(max-width:860px)");
+    const setRail = () => { document.querySelector(".saved-audits").open = !narrow.matches; };
+    narrow.addEventListener("change", setRail);
+    setRail();
     initDialogFallback();
     initSortableTable();
     wireEvents();
@@ -1842,8 +2084,7 @@
 
       state.demoMode = Boolean(health.demo_mode);
       if (health.demo_mode) {
-        el.globalNotice.textContent = "Running in offline demo mode with sample vulnerability fixtures.";
-        el.globalNotice.classList.remove("is-hidden");
+        document.body.classList.add("demo");
       }
 
       state.presets = presetData.presets || [];
@@ -1851,17 +2092,9 @@
       state.scans = scanData.scans || [];
       renderHistory();
 
-      const latestCompleted = state.scans.find((s) => s.status === "completed") || state.scans[0];
-      if (latestCompleted) {
-        await loadScan(latestCompleted.id);
-      } else {
-        openNewAuditComposer(null);
-        if (state.presets.length) {
-          el.manifestTextarea.value = state.presets[0].manifest_text;
-          el.ecosystemSelect.value = state.presets[0].ecosystem;
-          state.manifestFilename = state.presets[0].filename;
-        }
-      }
+      $("compare-btn").disabled = false;
+      renderExamples(presetData.comparison_examples || []);
+      showScreen("routine");
     } catch (err) {
       el.globalNotice.className = "alert-banner is-error";
       el.globalNotice.textContent = `Initialization error: ${err.message}`;

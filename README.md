@@ -1,6 +1,6 @@
-<p align="center">
-  <img src="./assets/hero-banner.png" alt="Supply Chain Sentinel on B3IQ" width="880" />
-</p>
+# Supply Chain Sentinel
+
+**Which advisories change between two npm releases?** Open the lodash example to compare `4.17.15` with a sample registry default. Switch to axios or request to inspect a different comparison. The examples use bundled metadata and make no registry calls.
 
 <p align="center">
   <a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-supply-chain-sentinel">
@@ -20,80 +20,39 @@
 </p>
 
 <p align="center">
-  <a href="https://supply-chain-sentinel.b3iq.app"><b>Live App</b></a> &middot;
-  <a href="#live-walkthrough">Demo</a> &middot;
-  <a href="#architecture">Architecture</a> &middot;
-  <a href="#b3iq-vs-diy-stack">B3IQ vs. DIY</a> &middot;
-  <a href="#quickstart">Quickstart</a> &middot;
-  <a href="https://b3iq.org/platform/templates">All Templates</a>
+  <img src="./assets/preview.png" alt="Sample lodash comparison showing advisory counts, licenses and deprecation status side by side" width="1040" />
 </p>
 
-Paste a `package.json`, `requirements.txt`, `pyproject.toml`, or `Cargo.toml` to resolve CVEs, licenses, and OpenSSF Scorecards through `io.b3os/deps-dev`. A disposable `egress: deny` Firecracker VM inspects install hooks statically, exports a CycloneDX 1.5 SBOM, and tracks watchlists via B3IQ Routines.
+## Check a dependency
 
-<p align="center">
-  <img src="./assets/preview.png" alt="Supply Chain Sentinel live on B3IQ" width="880" />
-</p>
+1. Copy the exact package and version from your lockfile, such as `@scope/name@1.2.3`. Version ranges can resolve differently.
+2. On a live deployment, select **Check live** to compare the release with the registry default through deps.dev. The comparison runs no package code and uses neither a model nor a sandbox.
+3. Review advisory IDs on each version, license changes and deprecation status. Missing evidence appears as unknown. Check compatibility before updating. **Recent comparisons** reopens saved data. Run the check again to refresh it.
 
-## Live Walkthrough
+## Run locally
 
-<p align="center">
-  <img src="./assets/demo.gif" alt="Supply Chain Sentinel animated walkthrough on supply-chain-sentinel.b3iq.app" width="880" />
-</p>
-
-<p align="center"><em>Auditing a dependency manifest for CVEs and install-hook risks inside Firecracker on supply-chain-sentinel.b3iq.app.</em></p>
-
-## Architecture
-
-<p align="center">
-  <img src="./assets/architecture.png" alt="Supply Chain Sentinel B3IQ architecture" width="880" />
-</p>
-
-<p align="center"><em>Zero-egress static manifest auditing paired with keyless deps.dev advisories and CycloneDX 1.5 export.</em></p>
-
-## B3IQ vs. DIY Stack
-
-<p align="center">
-  <img src="./assets/stack-comparison.png" alt="B3IQ vs. DIY Stack — Supply Chain Sentinel" width="880" />
-</p>
-
-<p align="center"><em>Right-sized 512 MiB B3IQ service with Qwen 3.5 9B FP8 token parity (Dec 2026 list prices; solo hobby free tiers differ). Methodology and raw JSON in <a href="https://github.com/b3-fun/b3-platform-benchmarks">b3-fun/b3-platform-benchmarks</a>.</em></p>
-
-<details>
-<summary><strong>View full 3-tier cost breakdown (Solo / Team / Scale)</strong></summary>
-
-<br/>
-
-| Stack | Vendors | External Keys | Solo (100/mo) | Team (1,000/mo · 4 devs) | Scale (10,000/mo · 5 devs) |
-| :--- | :---: | :---: | ---: | ---: | ---: |
-| **B3IQ Platform** (`512 MiB` · `b3iq.yaml`) | **1** | **0** | `$6.05` | **`$10.45`** | `$54.38` |
-| **Vercel + Turso + Browserless + OpenRouter** | 4 | 3 | `$0.14` | `$135.40` | `$168.00` |
-| **Railway + E2B + Browserless + OpenRouter** | 4 | 3 | `$5.14` | `$196.56` | `$210.62` |
-
-</details>
-
-## Quickstart
+From the repository root with Python 3.11 or newer, run
 
 ```bash
-# Deploy directly from GitHub on B3IQ (zero secrets required)
-npx b3iq deploy https://github.com/b3-fun/b3-supply-chain-sentinel
-
-# Local tests & offline demo
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
-.venv/bin/pytest -q
-DEMO_MODE=1 .venv/bin/uvicorn app.main:app --port 8000
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt pytest
+.venv/bin/python -m pytest -q
+DEMO_MODE=1 DATA_DIR=./data/demo .venv/bin/python -m uvicorn app.main:app --port 8000
 ```
 
-<details>
-<summary><strong>Supported manifests, API & CI evals</strong></summary>
+Open [localhost:8000](http://localhost:8000). **Demo mode** uses fixtures. Try `lodash@4.17.15`, `axios@0.21.1` or `request@2.88.2` with **Run demo**. The results are illustrative and may differ from current advisory data.
 
-<br/>
+## Audit a project
 
-- **Supported inputs:** `package.json`, `requirements.txt`, `pyproject.toml`, `Cargo.toml`, or direct package lists (`npm`, `pypi`, `cargo`).
-- **Endpoints:** `GET /healthz`, `POST /api/scans`, `GET /api/scans/:id/stream` (SSE), `GET /api/scans/:id/sbom.json` (CycloneDX 1.5), `POST /api/eval`.
-- **Watchlists:** `watch-deps` routine plus `1 GiB` `/data` SQLite audit log.
-- **CI evals:** `b3iq.yaml` runs `evals/cases.jsonl` verifying CVE, typosquat, and risk scoring accuracy.
+Deploy your fork with [b3iq.yaml](./b3iq.yaml). Select **New audit** and provide a public GitHub URL or a `package.json`, `requirements.txt`, `pyproject.toml` or `Cargo.toml` manifest. Select **Run audit** to inspect dependencies and optionally check install scripts. Defaults cover up to 40 direct packages and 12 transitive checks. Choose **Compare this release** on an npm package to check its version.
 
-</details>
+The default deployment shares saved audits and comparisons. Use public package names and manifests without credentials. Restrict access before processing private projects or allowing visitors to spend credits.
+
+## API
+
+- Send `{"spec":"lodash@4.17.15"}` to `POST /api/npm-comparisons`. Fetch the last 12 results with `GET /api/npm-comparisons`.
+- Submit a project to `POST /api/scans` and follow `GET /api/scans/{id}/stream`.
+- Download a CycloneDX 1.5 SBOM from `GET /api/scans/{id}/sbom.json` or a Markdown report from `GET /api/scans/{id}/report.md`. The separate [project scorecard check](./routines/watch-deps.yaml) runs on demand.
 
 ---
 

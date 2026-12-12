@@ -557,7 +557,7 @@ class SentinelDB:
                 """
                 SELECT * FROM routine_runs
                 WHERE routine_name = ?
-                ORDER BY created_at DESC LIMIT ?
+                ORDER BY created_at DESC, rowid DESC LIMIT ?
                 """,
                 (routine_name, limit),
             ).fetchall()

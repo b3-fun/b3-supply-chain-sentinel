@@ -1059,3 +1059,82 @@ def test_write_sandbox_file_falls_back_to_exec_on_503(tmp_path: Path) -> None:
 
 
 
+
+
+def test_exact_npm_comparison_reads_metadata_only_and_survives_restart(tmp_path: Path) -> None:
+    gw = MockB3IQGateway()
+    try:
+        cfg = Settings(data_dir=tmp_path, b3iq_api_url=gw.base_url)
+        with TestClient(create_app(cfg)) as client:
+            examples = client.get("/api/presets").json()["comparison_examples"]
+            assert [ex["input"]["spec"] for ex in examples] == [
+                "lodash@4.17.15", "axios@0.21.1", "request@2.88.2",
+            ]
+            assert all(ex["output"]["demo_mode"] and "created_at" not in ex for ex in examples)
+            assert len(examples[0]["output"]["changes"]["only_requested"]) == 2
+            assert examples[-1]["output"]["requested"]["deprecated"]
+            assert client.get("/api/npm-comparisons").json()["runs"] == []
+            assert not gw.calls
+            for bad in ["lodash", "lodash@latest", "lodash@^4.0.0", "../name@2.0.0", "name@1.2.3 || 2.0.0"]:
+                assert client.post("/api/npm-comparisons", json={"spec": bad}).status_code == 422
+            assert not gw.calls
+            result = client.post("/api/npm-comparisons", json={"spec": "lodash@4.17.15"})
+            assert result.status_code == 200
+            run = result.json()["run"]
+            output = run["output"]
+            assert output["requested"]["version"] == "4.17.15"
+            assert output["latest"]["version"] == "4.17.21"
+            assert output["changes"] == {"only_requested": ["GHSA-p6mc-m468-83gw"], "both": [], "only_latest": []}
+            assert len(gw.calls) == 3
+            assert all(c["path"] == "/v1/actions/call" for c in gw.calls)
+            assert {c["body"]["ref"] for c in gw.calls} == {
+                "io.b3os/deps-dev/get-package@1", "io.b3os/deps-dev/get-version@1"
+            }
+            same = client.post("/api/npm-comparisons", json={"spec": "lodash@4.17.21"}).json()["run"]
+            assert len(gw.calls) == 5
+            assert same["output"]["latest"] == same["output"]["requested"]
+            assert client.post("/api/npm-comparisons", json={"spec": "missing@1.0.0"}).status_code == 404
+            assert "cron:" not in client.get("/api/routines/watch-deps").json()["definition"]
+
+        with TestClient(create_app(cfg)) as client:
+            assert client.get("/api/npm-comparisons").json()["runs"] == [same, run]
+            assert not client.get("/api/routines/watch-deps").json()["runs"]
+            assert len(gw.calls) == 6
+    finally:
+        gw.close()
+
+
+def test_npm_comparison_does_not_infer_missing_or_mismatched_evidence(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    requested = {"name": "@org/ui", "version": "1.1.1-beta.2", "advisories": ["A", "A", "B"]}
+
+    async def package(system: str, name: str, limit: int) -> SimpleNamespace:
+        assert system == "npm" and name == "@org/ui"
+        return SimpleNamespace(output={"default_version": "2.0.0"})
+
+    async def release(system: str, name: str, version: str) -> SimpleNamespace:
+        if version == "2.0.0":
+            return SimpleNamespace(output={"name": name, "version": version, "advisories": ["B", "C"]})
+        return SimpleNamespace(output=requested)
+
+    with TestClient(create_app(Settings(data_dir=tmp_path))) as client:
+        client.app.state.b3iq.deps_get_package = package
+        client.app.state.b3iq.deps_get_version = release
+        pin = {"spec": "@org/ui@1.1.1-beta.2"}
+        data = client.post("/api/npm-comparisons", json=pin).json()["run"]["output"]
+        assert data["changes"] == {"only_requested": ["A"], "both": ["B"], "only_latest": ["C"]}
+        del requested["advisories"]
+        partial = client.post("/api/npm-comparisons", json=pin).json()["run"]
+        assert partial["status"] == "partial" and partial["output"]["changes"] is None
+        assert partial["output"]["requested"]["advisories"] is None
+        requested["version"] = "2.0.0"
+        assert client.post("/api/npm-comparisons", json=pin).status_code == 502
+        assert len(client.get("/api/npm-comparisons").json()["runs"]) == 2
+
+
+def test_compare_demo_only_returns_known_pins(tmp_path: Path) -> None:
+    with TestClient(create_app(Settings(data_dir=tmp_path, demo_mode=True))) as client:
+        assert client.post("/api/npm-comparisons", json={"spec": "lodash@4.0.0"}).status_code == 422
+        demo = client.post("/api/npm-comparisons", json={"spec": "lodash@4.17.15"}).json()["run"]["output"]
+        assert demo["demo_mode"] and len(demo["changes"]["only_requested"]) == 2
