@@ -350,6 +350,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def serve_favicon() -> Response:
         return Response(status_code=204)
 
+    @app.api_route("/b3iq-activity.js", methods=["GET", "HEAD"], include_in_schema=False)
+    async def b3iq_activity_js() -> FileResponse:
+        return FileResponse(STATIC_DIR / "b3iq-activity.js", media_type="application/javascript; charset=utf-8")
+
     @app.api_route("/app.js", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_script() -> FileResponse:
         return FileResponse(STATIC_DIR / "app.js", media_type="application/javascript; charset=utf-8")

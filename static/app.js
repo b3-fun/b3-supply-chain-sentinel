@@ -333,6 +333,7 @@
     closeExportMenu();
 
     if (!keepTimeline) {
+      closeStream();
       el.timelineSection.classList.add("is-hidden");
     }
     if (el.globalError) {
@@ -698,7 +699,58 @@
 
   // --- Live Audit Stream ---
 
+  // Only pass fixed tool labels and aggregate counts to the activity dock.
+  // Replayed SSE events and polling snapshots can contain the same stage.
+  function startActivity(title, mode) {
+    const run = window.B3Activity?.start({ title, mode });
+    const seen = new Set();
+    let ended = false;
+    let partial = false;
+    return {
+      mode,
+      log(tool, label, tone = "info", detail = "") {
+        const key = tool + "/" + label;
+        if (ended || seen.has(key)) return;
+        seen.add(key);
+        if (tone === "warning") partial = true;
+        run?.log(tool, label, { tone, detail });
+      },
+      end(label, tone) {
+        if (ended) return;
+        ended = true;
+        run?.end(label, { tone: tone || (partial ? "warning" : "success") });
+      },
+    };
+  }
+
+  const scanStages = new Map([
+    ["queued", ["Queue", "Audit queued"]],
+    ["fetch_repo", ["GitHub", "Fetching dependency manifest"]],
+    ["deps_dev_packages", ["deps.dev", "Looking up package versions", "Loading sample package data"]],
+    ["deps_dev_transitive", ["deps.dev", "Checking transitive dependencies"]],
+    ["deps_dev_advisories", ["deps.dev", "Looking up advisories"]],
+    ["deps_dev_scorecards", ["deps.dev", "Checking project scorecards"]],
+    ["sandbox_audit", ["Sandbox", "Running isolated static checks"]],
+    ["synthesize", ["Inference", "Preparing the risk summary", "Building the sample report"]],
+  ]);
+
+  function sandboxProgress(activity, result) {
+    if (!result) return;
+    if (result.status === "completed_demo") {
+      activity.log("Checks", "Static checks ran locally", "success");
+      return;
+    }
+    if (result.status === "completed") activity.log("Sandbox", "Static checks complete", "success");
+    if (result.status === "error") activity.log("Sandbox", "Static checks unavailable", "warning");
+    if (result.deleted === false) activity.log("Sandbox", "Cleanup unconfirmed", "warning");
+    if (result.deleted === true) activity.log("Sandbox", "Released workspace", "success");
+  }
+
   function closeStream() {
+    state.scanRequest = null;
+    state.scanActivity?.end("Tracking paused", "warning");
+    state.scanActivity = null;
+    setBusyRunning(false);
     if (state.activeEventSource) {
       state.activeEventSource.close();
       state.activeEventSource = null;
@@ -750,16 +802,22 @@
     if (rescanLabel) rescanLabel.textContent = running ? "Scanning…" : "Re-scan";
   }
 
-  function openScanStream(scanId, target) {
-    closeStream();
+  function openScanStream(scanId, target, activity) {
+    state.scanActivity = activity;
+    setBusyRunning(true);
     resetTimeline(target);
     const es = new EventSource(`./api/scans/${encodeURIComponent(scanId)}/stream`);
     state.activeEventSource = es;
     let settled = false;
 
+    const current = () => !settled && state.activeEventSource === es;
     const finishCompleted = (scan) => {
-      if (settled) return;
+      if (!current() || scan?.status !== "completed") return;
       settled = true;
+      sandboxProgress(activity, scan.sandbox_audit);
+      if (scan.synthesis_error) activity.log("Report", "Using the rule-based summary", "warning");
+      if (scan.sbom) activity.log("SBOM", "Saved dependency inventory", "success");
+      activity.end("Audit ready");
       for (const li of el.stageRail.querySelectorAll("li")) {
         li.classList.remove("is-active");
         li.classList.add("is-done");
@@ -768,21 +826,20 @@
         el.timelineDot.className = "b3-live-dot is-done";
       }
       el.timelineStageLabel.textContent = "Completed";
-      appendLog("Audit complete. SBOM and risk matrix saved.");
+      appendLog("Audit complete.");
       closeStream();
-      setBusyRunning(false);
-      if (scan) {
-        renderScan(scan, { keepTimeline: true });
-      }
+      renderScan(scan, { keepTimeline: true });
       refreshHistory();
       setTimeout(() => {
+        if (state.scanActivity || state.activeScan?.id !== scanId) return;
         el.timelineSection.classList.add("is-hidden");
       }, 900);
     };
 
     const finishFailed = (errText) => {
-      if (settled) return;
+      if (!current()) return;
       settled = true;
+      activity.end("Audit failed", "error");
       if (el.timelineDot) {
         el.timelineDot.className = "b3-live-dot is-error";
       }
@@ -794,47 +851,68 @@
       appendLog(`Error: ${errText}`);
       showFormError(errText);
       closeStream();
-      setBusyRunning(false);
       refreshHistory();
     };
 
     es.addEventListener("stage", (ev) => {
+      if (!current()) return;
       const msg = JSON.parse(ev.data);
       const data = msg.data || {};
-      if (data.stage) markStage(data.stage);
+      if (scanStages.has(data.stage)) {
+        const [tool, label, sample] = scanStages.get(data.stage);
+        if (activity.mode === "demo" && sample) activity.log("Sample", sample);
+        else activity.log(tool, label);
+        markStage(data.stage);
+      }
       if (data.message) appendLog(data.message);
     });
 
     es.addEventListener("parsed", (ev) => {
+      if (!current()) return;
       const msg = JSON.parse(ev.data);
       const d = msg.data || {};
       markStage("parsed");
+      const detail = Number.isSafeInteger(d.direct_dependencies) ? d.direct_dependencies + " direct dependencies" : "";
+      activity.log("Manifest", "Parsed dependencies", "success", detail);
       appendLog(
         `Parsed ${d.filename} (${d.ecosystem}): ${d.direct_dependencies} direct dependencies, ${d.scripts_count} scripts.`
       );
     });
 
     es.addEventListener("package_checked", (ev) => {
+      if (!current()) return;
       const msg = JSON.parse(ev.data);
       const d = msg.data || {};
+      activity.log("Packages", "Reviewing package results");
       const advNote = d.advisories_count ? ` (${d.advisories_count} advisories)` : "";
       appendLog(`Checked ${d.name}@${d.version || "?"} (latest: ${d.latest || "?"})${advNote}`);
     });
 
     es.addEventListener("sandbox_complete", (ev) => {
+      if (!current()) return;
       const msg = JSON.parse(ev.data);
       const d = msg.data || {};
+      sandboxProgress(activity, d);
+      if (d.status !== "completed") {
+        appendLog("Isolated static check unavailable.");
+        return;
+      }
       const count = d.findings_count ?? 0;
       appendLog(`Isolated microVM static check finished (${count} finding${count === 1 ? "" : "s"}).`);
     });
 
     es.addEventListener("completed", (ev) => {
+      if (!current()) return;
       const msg = JSON.parse(ev.data);
       finishCompleted(msg.data && msg.data.scan);
     });
 
     es.addEventListener("error", (ev) => {
-      if (ev.data) {
+      if (!current()) return;
+      if (!ev.data) {
+        es.close();
+        activity.log("Updates", "Checking progress by polling");
+      } else {
         try {
           const msg = JSON.parse(ev.data);
           finishFailed((msg.data && msg.data.message) || "Audit failed.");
@@ -845,22 +923,32 @@
     });
 
     // Polling fallback guarantees live updates behind SSE-buffering proxies.
+    let polling = false;
+    let failures = 0;
     state.pollTimer = setInterval(async () => {
-      if (settled) {
-        closeStream();
-        return;
-      }
+      if (!current() || polling) return;
+      polling = true;
       try {
         const data = await apiJson(`./api/scans/${encodeURIComponent(scanId)}`);
         const scan = data && data.scan;
-        if (!scan) return;
+        if (!current()) return;
+        if (!scan) throw new Error();
+        failures = 0;
         if (scan.status === "completed") {
           finishCompleted(scan);
         } else if (scan.status === "failed") {
           finishFailed(scan.error_message || "Audit failed.");
         }
       } catch (_err) {
-        // Ignore transient poll errors while scan is running
+        if (current() && es.readyState !== EventSource.OPEN && ++failures >= 5) {
+          activity.end("Updates unavailable", "warning");
+          closeStream();
+          setHeaderStatus("warning", "Updates paused");
+          el.timelineSection.classList.add("is-hidden");
+          showFormError("Reopen the audit to check its status.");
+        }
+      } finally {
+        polling = false;
       }
     }, 750);
   }
@@ -1627,22 +1715,29 @@
 
   async function loadScan(scanId) {
     closeStream();
+    const request = state.scanRequest = {};
     showFormError("");
     try {
       const data = await apiJson(`./api/scans/${encodeURIComponent(scanId)}`);
       const scan = data.scan;
-      if (!scan) return;
+      if (!scan || state.scanRequest !== request) return;
       if (scan.status === "queued" || scan.status === "running") {
-        openScanStream(scan.id, scan.target_name);
+        const activity = startActivity("Dependency audit", scan.demo_mode ? "demo" : "live");
+        openScanStream(scan.id, scan.target_name, activity);
       } else {
         renderScan(scan);
       }
     } catch (err) {
-      showFormError(err.message);
+      if (state.scanRequest === request) showFormError(err.message);
     }
   }
 
   async function startAuditPayload(payload) {
+    if (state.scanActivity) return;
+    closeStream();
+    const activity = startActivity("Dependency audit", state.demoMode ? "demo" : "live");
+    state.scanActivity = activity;
+    activity.log("Audit", "Submitting dependency check");
     showFormError("");
     setBusyRunning(true);
     try {
@@ -1651,11 +1746,14 @@
         body: JSON.stringify(payload),
       });
       const scan = res.scan;
-      await refreshHistory();
-      openScanStream(scan.id, scan.target_name || "target");
+      void refreshHistory();
+      if (state.scanActivity !== activity) return;
+      openScanStream(scan.id, scan.target_name || "target", activity);
     } catch (err) {
+      if (state.scanActivity !== activity) return;
+      activity.end("Could not start audit", "error");
+      closeStream();
       showFormError(err.message);
-      setBusyRunning(false);
     }
   }
 
@@ -1693,7 +1791,12 @@
       item.dataset.id = run.id;
       item.innerHTML = `<span class="example-name">${escapeHtml(name)}</span>
         <span class="mono">${escapeHtml(requested.version)} → ${escapeHtml(latest.version)}</span>`;
-      item.addEventListener("click", () => showComparison(run));
+      item.addEventListener("click", () => {
+        const activity = startActivity("Release comparison", "sample");
+        activity.log("Library", "Loaded saved releases");
+        showComparison(run);
+        activity.end("Sample ready");
+      });
       list.appendChild(item);
     }
     list.closest("section").hidden = !examples.length;
@@ -1787,13 +1890,19 @@
     markComparison(null);
     $("compare-status").textContent = state.demoMode ? "Loading sample data…" : "Checking deps.dev…";
     $("compare-btn").disabled = true;
+    const activity = startActivity("Release comparison", state.demoMode ? "demo" : "live");
+    if (state.demoMode) activity.log("Sample", "Loading example releases");
+    else activity.log("deps.dev", "Comparing requested and default releases");
     try {
       const { run } = await apiJson("./api/npm-comparisons", { method: "POST", body: JSON.stringify({ spec }) });
       state.comparisonRead += 1;
       state.compareRuns = [run, ...state.compareRuns.filter(r => r.id !== run.id)].slice(0, 12);
       renderComparisons();
       if (revision === state.compareRevision) showComparison(run);
+      if (run.status === "partial") activity.end("Advisory data incomplete", "warning");
+      else activity.end("Comparison ready");
     } catch (err) {
+      activity.end("Comparison failed", "error");
       if (revision === state.compareRevision) $("compare-status").textContent = err.message;
     } finally {
       $("compare-btn").disabled = false;
@@ -2004,11 +2113,7 @@
         await apiJson(`./api/scans/${encodeURIComponent(id)}`, { method: "DELETE" });
         state.activeScan = null;
         await refreshHistory();
-        if (state.scans.length) {
-          await loadScan(state.scans[0].id);
-        } else {
-          openNewAuditComposer(null);
-        }
+        openNewAuditComposer(null);
       } catch (err) {
         showFormError(err.message);
       }
@@ -2016,7 +2121,11 @@
 
     el.routineRunForm.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (el.routineRunBtn.disabled) return;
       el.routineRunBtn.disabled = true;
+      const activity = startActivity("Dependency check", state.demoMode ? "demo" : "live");
+      if (state.demoMode) activity.log("Sample", "Loading example advisories");
+      else activity.log("Routines", "Checking package advisories");
       el.routineRunStatus.className = "alert-banner";
       el.routineRunStatus.textContent = "Running dependency check…";
       el.routineRunStatus.classList.remove("is-hidden");
@@ -2031,10 +2140,15 @@
           }),
         });
         const run = res.run || {};
-        el.routineRunStatus.className = "alert-banner is-ok";
-        el.routineRunStatus.textContent = `Check completed in ${Math.round(run.duration_ms || 0)} ms.`;
+        const done = ["completed", "succeeded", "success"].includes(run.status);
+        const failed = ["error", "failed", "canceled", "cancelled", "timed_out"].includes(run.status);
+        const label = done ? "Check complete" : failed ? "Check failed" : "Check not yet confirmed";
+        activity.end(label, done ? "success" : failed ? "error" : "warning");
+        el.routineRunStatus.className = done ? "alert-banner is-ok" : failed ? "alert-banner is-error" : "alert-banner";
+        el.routineRunStatus.textContent = label;
         await loadWatchRoutine();
       } catch (err) {
+        activity.end("Check failed", "error");
         el.routineRunStatus.className = "alert-banner is-error";
         el.routineRunStatus.textContent = `Check failed: ${err.message}`;
       } finally {
