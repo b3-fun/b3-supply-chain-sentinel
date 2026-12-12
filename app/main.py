@@ -334,6 +334,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def serve_b3iq_ui() -> FileResponse:
         return FileResponse(STATIC_DIR / "b3iq-ui.css", media_type="text/css; charset=utf-8")
 
+    @app.api_route("/b3iq-controls.css", methods=["GET", "HEAD"], include_in_schema=False)
+    async def b3iq_controls_css() -> FileResponse:
+        return FileResponse(STATIC_DIR / "b3iq-controls.css", media_type="text/css; charset=utf-8")
+
     @app.api_route("/manrope.woff2", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_manrope_font() -> FileResponse:
         return FileResponse(STATIC_DIR / "manrope.woff2", media_type="font/woff2")
@@ -353,6 +357,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.api_route("/b3iq-activity.js", methods=["GET", "HEAD"], include_in_schema=False)
     async def b3iq_activity_js() -> FileResponse:
         return FileResponse(STATIC_DIR / "b3iq-activity.js", media_type="application/javascript; charset=utf-8")
+
+    @app.api_route("/b3iq-controls.js", methods=["GET", "HEAD"], include_in_schema=False)
+    async def b3iq_controls_js() -> FileResponse:
+        return FileResponse(STATIC_DIR / "b3iq-controls.js", media_type="application/javascript; charset=utf-8")
 
     @app.api_route("/app.js", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_script() -> FileResponse:

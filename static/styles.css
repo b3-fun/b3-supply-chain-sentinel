@@ -80,8 +80,9 @@
   display: none !important;
 }
 
-.sr-only {
+#manifest-file-input, .sr-only {
   position: absolute;
+  min-height: 0;
   width: 1px;
   height: 1px;
   padding: 0;
@@ -467,6 +468,11 @@ code {
   cursor: pointer;
 }
 
+.file-upload-btn:has(+ [data-b3-ui] :focus-visible) {
+  outline: 2px solid var(--hp4-accent);
+  outline-offset: 3px;
+}
+
 .file-upload-btn:hover {
   text-decoration: underline;
 }
@@ -500,17 +506,6 @@ code {
   padding: 0 11px;
 }
 
-.select-input {
-  appearance: none;
-  -webkit-appearance: none;
-  width: auto;
-  padding: 0 28px 0 10px;
-  cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%2371717a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 9px center;
-}
-
 .field-hint {
   margin: 6px 0 0;
   font-size: 12px;
@@ -540,10 +535,10 @@ code {
   cursor: pointer;
 }
 
-.checkbox-label input {
-  width: 15px;
-  height: 15px;
+@media (hover: hover) and (pointer: fine) {
+  .checkbox-label:hover { color: var(--hp4-accent-text); }
 }
+.checkbox-label:active, .file-upload-btn:active { opacity: 0.75; }
 
 .submit-wrap {
   display: flex;
@@ -702,17 +697,7 @@ code {
   flex-wrap: wrap;
 }
 
-.filter-select {
-  appearance: none;
-  -webkit-appearance: none;
-  padding: 0 26px 0 10px;
-  font-weight: 500;
-  width: auto;
-  cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%2371717a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
-}
+.filter-select, .select-input { width: auto; }
 
 .filter-search {
   width: 210px;
@@ -1324,7 +1309,11 @@ dialog::backdrop {
 #manifest-summary:not(:empty) { display:flex; flex-wrap:wrap; gap:14px; color:var(--app-stext); font-size: 13px; }
 #manifest-summary span { display:flex; align-items:center; gap:6px; }
 #manifest-summary span::before { display:block; content:""; background:linear-gradient(to right,var(--hp4-data-mass) var(--share),var(--app-track) var(--share)); width:40px; height:6px; border-radius:2px; }
-#manifest-textarea { line-height:1.6; font-size: 13px; }
+#manifest-textarea {
+  font: 13px/1.6 var(--b3-font-mono);
+  min-height: 150px;
+  field-sizing: fixed;
+}
 .saved-audits { display:flex; flex-direction:column; min-height:0; overflow:auto; }
 .saved-audits summary { display:none; }
 .saved-audits nav { margin-top:10px; }
@@ -1357,8 +1346,8 @@ dialog::backdrop {
 @media (max-width:700px) {
   #audit-view-tabs { height:auto; max-width:100%; display:flex; flex-wrap:wrap; gap:2px; }
   #audit-view-tabs button { padding:0 6px; height:34px; font-size: 12px; }
-  .severity-filter-select,.matrix-filters,.filter-search { max-width:100%; }
-  .severity-filter-select,.filter-search { min-width:0; }
+  .filter-select,.matrix-filters,.filter-search { max-width:100%; }
+  .filter-select,.filter-search { min-width:0; }
   .package-index { gap:4px; padding:8px; }
   .sev-seg { gap:6px; font-size: 12px; padding:6px; }
   .sev-seg i { width:24px; }
@@ -1379,7 +1368,7 @@ dialog::backdrop {
   .action-group,.page-header-actions { gap:6px; }
 }
 .composer-controls .control-inline { min-width:0; max-width:100%; }
-.composer-controls select { min-width:0; flex:1; }
+.composer-controls .select-input { min-width:0; flex:1; }
 @media (max-width:700px) {
   .composer-controls .control-inline { width:100%; }
   .preset-chips { display:grid; width:100%; grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -1418,7 +1407,7 @@ dialog::backdrop {
 #compare-list button { display:flex; flex-direction:column; align-items:start; white-space:normal; overflow-wrap:anywhere; gap:5px; padding:10px; width:100%; height:auto }
 #compare-list strong { font-weight:500; text-align:left; color:var(--app-ptext) }
 #project-routine summary { padding:18px 0; color:var(--app-stext); cursor:pointer; font-size:14px }
-#project-routine .split-grid > *, #project-routine :is(input,select) { min-width:0; max-width:100% }
+#project-routine .split-grid > *, #project-routine :is(input,.select-input) { min-width:0; max-width:100% }
 #project-routine .trace-row { overflow-wrap:anywhere; flex-wrap:wrap }
 @media (max-width:1020px) {
   .comparison-layout { grid-template-columns:minmax(0,1fr) }

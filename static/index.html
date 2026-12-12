@@ -19,6 +19,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='7' fill='%230c3eff'/%3E%3Cpath d='M14 5.5 7 8.5v5.3c0 4 2.9 7.1 7 8 4.1-.9 7-4 7-8V8.5L14 5.5Z' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='m11 14 2 2 4-4.2' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./b3iq-ui.css">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="/b3iq-controls.css">
 </head>
 <body>
   <div class="app-shell">
@@ -198,30 +199,30 @@
                   <label for="manifest-textarea" class="field-label">Manifest</label>
                   <div class="field-actions">
                     <label class="file-upload-btn" for="manifest-file-input">Upload file…</label>
-                    <input type="file" id="manifest-file-input" accept=".json,.txt,.toml" class="sr-only">
+                    <b3-input type="file" id="manifest-file-input" accept=".json,.txt,.toml" class="sr-only"></b3-input>
                     <button type="button" id="clear-manifest-btn" class="link-btn">Clear</button>
                   </div>
                 </div>
-                <textarea
+                <b3-textarea
                   id="manifest-textarea"
                   name="manifest_text"
                   class="b3-sunken code-textarea mono"
                   rows="8"
                   spellcheck="false"
                   placeholder="Paste package.json, requirements.txt, pyproject.toml, or Cargo.toml here…"
-                ></textarea>
+                ></b3-textarea>
                 <output id="manifest-summary" for="manifest-textarea"></output>
               </div>
 
               <div id="repo-input-group" class="input-group is-hidden">
                 <label for="repo-url-input" class="field-label">Public GitHub repository URL</label>
-                <input
+                <b3-input
                   type="url"
                   id="repo-url-input"
                   name="repo_url"
                   class="b3-input b3-sunken text-input"
                   placeholder="https://github.com/owner/repo"
-                >
+                ></b3-input>
                 <p class="field-hint">
                   Automatically locates and parses manifests from the repository default branch.
                 </p>
@@ -230,16 +231,16 @@
               <div class="composer-controls">
                 <div class="control-inline">
                   <label for="ecosystem-select" class="field-label">Ecosystem</label>
-                  <select id="ecosystem-select" name="ecosystem" class="b3-select b3-sunken select-input">
+                  <b3-select id="ecosystem-select" name="ecosystem" class="b3-select b3-sunken select-input">
                     <option value="auto">Auto-detect</option>
                     <option value="npm">npm (package.json)</option>
                     <option value="pypi">PyPI (requirements.txt / pyproject.toml)</option>
                     <option value="cargo">Cargo (Cargo.toml)</option>
-                  </select>
+                  </b3-select>
                 </div>
 
                 <label class="checkbox-label">
-                  <input type="checkbox" id="deep-sandbox-checkbox" checked>
+                  <b3-checkbox id="deep-sandbox-checkbox" checked></b3-checkbox>
                   <span>Check install scripts</span>
                 </label>
 
@@ -341,22 +342,22 @@
               </div>
 
               <div class="matrix-filters" id="matrix-filters">
-                <select id="severity-filter-select" class="b3-select b3-sunken filter-select" data-size="sm" aria-label="Filter by severity">
+                <b3-select id="severity-filter-select" class="b3-select b3-sunken filter-select" data-size="sm" aria-label="Filter by severity">
                   <option value="all">All severities</option>
                   <option value="critical">Critical</option>
                   <option value="high">High</option>
                   <option value="medium">Medium</option>
                   <option value="low">Low</option>
                   <option value="clean">Clean</option><option value="unknown">Unverified</option>
-                </select>
-                <input
+                </b3-select>
+                <b3-input
                   type="search"
                   id="pkg-search-input"
                   class="b3-input b3-sunken filter-search"
                   data-size="sm"
                   placeholder="Filter packages…"
                   aria-label="Filter dependencies"
-                >
+                ></b3-input>
               </div>
             </div>
 
@@ -478,8 +479,8 @@
               <form class="b3-card-body" id="compare-form">
                 <label for="compare-spec" class="field-label">Public npm package and version</label>
                 <div class="compare-entry">
-                  <input class="b3-input b3-sunken text-input mono" id="compare-spec" maxlength="343"
-                         required placeholder="@scope/name@1.2.3" autocapitalize="none" spellcheck="false">
+                  <b3-input class="b3-input b3-sunken text-input mono" id="compare-spec" maxlength="343"
+                         required placeholder="@scope/name@1.2.3" autocapitalize="none" spellcheck="false"></b3-input>
                   <button class="b3-btn b3-btn-brand" id="compare-btn" disabled>Compare</button>
                 </div>
               </form>
@@ -513,25 +514,25 @@
                     <div class="routine-fields">
                       <label>
                         <span class="field-label">Ecosystem</span>
-                        <select id="routine-system" class="b3-select b3-sunken select-input">
+                        <b3-select id="routine-system" class="b3-select b3-sunken select-input">
                           <option value="npm">npm</option>
                           <option value="pypi">pypi</option>
                           <option value="cargo">cargo</option>
                           <option value="go">go</option>
                           <option value="maven">maven</option>
-                        </select>
+                        </b3-select>
                       </label>
                       <label>
                         <span class="field-label">Package</span>
-                        <input id="routine-pkg" class="b3-input b3-sunken text-input mono" value="lodash" required>
+                        <b3-input id="routine-pkg" class="b3-input b3-sunken text-input mono" value="lodash" required></b3-input>
                       </label>
                       <label>
                         <span class="field-label">Version</span>
-                        <input id="routine-ver" class="b3-input b3-sunken text-input mono" value="4.17.15" required>
+                        <b3-input id="routine-ver" class="b3-input b3-sunken text-input mono" value="4.17.15" required></b3-input>
                       </label>
                       <label>
                         <span class="field-label">Repository</span>
-                        <input id="routine-proj" class="b3-input b3-sunken text-input mono" value="github.com/lodash/lodash" required>
+                        <b3-input id="routine-proj" class="b3-input b3-sunken text-input mono" value="github.com/lodash/lodash" required></b3-input>
                       </label>
                     </div>
                     <div>
@@ -582,6 +583,7 @@
     <div id="detail-dialog-body" class="dialog-body"></div>
   </dialog>
 
+  <script src="/b3iq-controls.js"></script>
   <script src="/b3iq-activity.js"></script>
   <script src="./app.js" defer></script>
 </body>

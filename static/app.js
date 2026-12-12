@@ -2,6 +2,8 @@
 (() => {
   "use strict";
 
+  B3UI.mount();
+
   const STAGE_ORDER = [
     "parsed",
     "deps_dev_packages",
@@ -1127,9 +1129,8 @@
       clean: `Clean (${counts.clean || 0})`,
       unknown: `Unverified (${counts.unknown || 0})`,
     };
-    for (const opt of el.severityFilterSelect.options) {
-      if (labels[opt.value]) opt.textContent = labels[opt.value];
-    }
+    B3UI.setOptions(el.severityFilterSelect,
+      Object.entries(labels).map(([value, label]) => ({ value, label })), state.severityFilter);
   }
 
   function renderMatrix(scan) {
@@ -1222,7 +1223,7 @@
           ...advs.map((a) => (typeof a.cvss3_score === "number" ? a.cvss3_score : 0))
         );
         const cls = maxCvss >= 9 ? "is-critical" : maxCvss >= 7 ? "is-high" : "is-medium";
-        advSpan.className = `cve-text ${cls}`;
+        advSpan.className = B3UI.cn("cve-text", cls);
         advSpan.textContent =
           maxCvss > 0
             ? `${advs.length} · CVSS ${maxCvss.toFixed(1)}`
@@ -1462,7 +1463,7 @@
       left.className = "trace-left";
       const isOk = OK_TRACE_STATUSES.has(String(item.status || "").toLowerCase());
       const iconWrap = document.createElement("span");
-      iconWrap.className = `sandbox-status ${isOk ? "is-pass" : "is-flagged"}`;
+      iconWrap.className = B3UI.cn("sandbox-status", isOk ? "is-pass" : "is-flagged");
       iconWrap.innerHTML = isOk ? ICONS.circleCheck : ICONS.triangleAlert;
       const label = document.createElement("span");
       const detail = item.target || item.endpoint || "";
@@ -2104,16 +2105,21 @@
     el.deleteScanBtn.addEventListener("click", async () => {
       closeExportMenu();
       if (!state.activeScan) return;
-      const targetName = state.activeScan.target_name || "this audit";
-      if (!window.confirm(`Delete audit for "${targetName}"? This cannot be undone.`)) {
-        return;
-      }
-      const id = state.activeScan.id;
+      const { id, target_name: target } = state.activeScan;
+      if (!await B3UI.confirm({
+        title: "Delete this audit?",
+        description: target ? `The audit for ${target} will be permanently removed.` : "The saved audit will be permanently removed.",
+        confirmLabel: "Delete audit",
+        cancelLabel: "Cancel",
+        destructive: true,
+      })) return;
       try {
         await apiJson(`./api/scans/${encodeURIComponent(id)}`, { method: "DELETE" });
-        state.activeScan = null;
+        if (state.activeScan?.id === id) {
+          state.activeScan = null;
+          openNewAuditComposer(null);
+        }
         await refreshHistory();
-        openNewAuditComposer(null);
       } catch (err) {
         showFormError(err.message);
       }
@@ -2158,6 +2164,7 @@
 
     // Keyboard shortcuts: Cmd/Ctrl+Enter in composer, "/" to focus matrix search, Escape closes menu
     document.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || e.target.closest?.('[role="alertdialog"], [role="listbox"], [role="combobox"]')) return;
       if (e.key === "Escape") {
         closeExportMenu();
       } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
