@@ -1389,20 +1389,9 @@ dialog::backdrop {
 .example-name { font-weight:600 }
 #compare-result .subhead-row { flex-wrap:wrap; gap:8px }
 #compare-result .panel-title { font-size:19px; letter-spacing:-.03em; min-width:0 }
-.compare-release { background:var(--ov-panel); border-radius:10px; padding:16px }
-.compare-advisories .mono { font-size:12px }
-.compare-advisories li>span:first-child { color:var(--app-stext) }
 #compare-status:not(:empty) { padding:0 18px 18px; color:var(--app-stext); font-size:14px }
 #compare-result { border-top:1px solid var(--app-sborder); gap:16px; overflow-wrap:anywhere }
-.compare-releases { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px }
-.compare-release { display:grid; gap:6px; align-content:start; font-size:13px; min-width:0; grid-template-columns:minmax(0,1fr) }
 
-.compare-release strong { font-size:26px; line-height:1.4; letter-spacing:-.035em; font-weight:500 }
-.compare-track { background:var(--app-track); border-radius:3px; height:8px; margin-block:4px }
-.compare-track i { background:var(--hp4-accent); display:block; height:100%; border-radius:inherit }
-.compare-advisories { list-style:none; margin:0; padding:0; font-size:13px }
-.compare-advisories:empty { display:none }
-.compare-advisories li { border-top:1px solid var(--app-sborder); display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; padding:10px 0 }
 #compare-list { padding:12px; font-size:13px; color:var(--app-stext); max-height:400px; overflow:auto }
 #compare-list button { display:flex; flex-direction:column; align-items:start; white-space:normal; overflow-wrap:anywhere; gap:5px; padding:10px; width:100%; height:auto }
 #compare-list strong { font-weight:500; text-align:left; color:var(--app-ptext) }
@@ -1431,8 +1420,29 @@ dialog::backdrop {
 @media (max-width:600px) {
   #compare-form, #compare-result { padding:14px }
   .compare-entry :is(input,button) { min-height:42px }
-  .compare-release strong { font-size:19px }
-  .compare-releases { gap:10px }
-  .compare-release { padding:10px; font-size:12px }
   .routine-fields { grid-template-columns:1fr }
+}
+.title-option { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--app-stext); cursor:pointer }
+.release-matrix { width:100%; border-collapse:collapse; table-layout:fixed; font-size:14px }
+.release-matrix :is(td,th) { text-align:left; padding:13px 12px; border-bottom:1px solid var(--app-sborder); overflow-wrap:anywhere }
+.release-matrix th { font-weight:600 }
+.release-matrix thead th { background:var(--ov-panel); vertical-align:bottom; font-size:13px; color:var(--app-stext); font-weight:500 }
+.release-matrix thead th:first-child { width:30%; border-radius:8px 0 0 0 }
+.release-matrix thead th:last-child { border-radius:0 8px 0 0 }
+.release-matrix thead strong { display:block; color:var(--app-ptext); margin-top:6px; font-size:18px; font-weight:550 }
+.release-matrix small { display:block; color:var(--hp4-accent-text); font-size:12px }
+.release-matrix tbody tr:hover { background:var(--app-hover) }
+.release-verdict { font-size:14px; font-weight:600 }
+.release-group h3 { margin:0; font-size:13px; font-weight:500; color:var(--app-stext) }
+.release-group div { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:4px 12px; border-bottom:1px solid var(--app-sborder); padding:11px 0; font-size:14px }
+.release-group .mono { font-size:12px }
+#compare-result a { color:var(--hp4-accent-text); text-decoration:none }
+#compare-result a:hover { text-decoration:underline }
+#compare-result a:active { opacity:.7 }
+@media (max-width:600px) {
+  #compare-result { gap:12px }
+  .release-matrix :is(td,th) { padding:10px 4px; font-size:13px }
+  .release-matrix thead th { font-size:12px }
+  .release-matrix thead strong { font-size:15px }
+  .release-group div,.release-verdict { font-size:13px }
 }

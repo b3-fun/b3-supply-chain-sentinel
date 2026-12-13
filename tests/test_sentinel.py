@@ -1138,3 +1138,20 @@ def test_compare_demo_only_returns_known_pins(tmp_path: Path) -> None:
         assert client.post("/api/npm-comparisons", json={"spec": "lodash@4.0.0"}).status_code == 422
         demo = client.post("/api/npm-comparisons", json={"spec": "lodash@4.17.15"}).json()["run"]["output"]
         assert demo["demo_mode"] and len(demo["changes"]["only_requested"]) == 2
+
+
+def test_advisory_names_are_optional_bounded_and_persisted(tmp_path: Path) -> None:
+    gw = MockB3IQGateway()
+    try:
+        with TestClient(create_app(Settings(data_dir=tmp_path, b3iq_api_url=gw.base_url))) as client:
+            spec = {"spec": "lodash@4.17.15"}
+            assert not client.post("/api/npm-comparisons", json=spec).json()["run"]["output"]["advisory_titles"]
+            run = client.post("/api/npm-comparisons", json={**spec, "include_titles": True}).json()["run"]
+            assert run["output"]["advisory_titles"] == {"GHSA-p6mc-m468-83gw": "Prototype Pollution in lodash"}
+            assert len(gw.calls) == 7
+            assert client.get("/api/npm-comparisons").json()["runs"][0] == run
+            sample = client.get("/api/presets").json()["comparison_examples"][0]
+            assert len(sample["output"]["advisory_titles"]) == 2
+            assert len(gw.calls) == 7
+    finally:
+        gw.close()

@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 from app.b3iq_client import B3IQClient, B3IQError
-from app.presets import DEMO_PACKAGES, PRESETS
+from app.presets import DEMO_ADVISORIES, DEMO_PACKAGES, PRESETS
 
 _NAME = r"[a-z0-9][a-z0-9_.-]*"
 _NPM_NAME = re.compile(rf"(?:@{_NAME}/)?{_NAME}")
@@ -45,7 +45,9 @@ def _release(name: str, version: str, data: Any) -> dict[str, Any]:
     }
 
 
-async def compare_npm(client: B3IQClient, name: str, version: str, *, demo: bool) -> dict[str, Any]:
+async def compare_npm(
+    client: B3IQClient, name: str, version: str, *, demo: bool, include_titles: bool = False
+) -> dict[str, Any]:
     if demo:
         metadata = DEMO_PACKAGES.get(("npm", name), {})
         fixture = next(p for p in PRESETS if p["id"] == "npm-legacy-webapp")
@@ -87,4 +89,29 @@ async def compare_npm(client: B3IQClient, name: str, version: str, *, demo: bool
             "both": sorted(set(before) & set(after)),
             "only_latest": sorted(set(after) - set(before)),
         }
-    return {"package": name, "requested": current, "latest": candidate, "changes": changes, "demo_mode": demo}
+    # The metadata comparison remains useful even if the optional titles
+    # are missing. Prioritize newly listed IDs and never resolve one twice.
+    titles: dict[str, str] = {}
+    if demo or include_titles:
+        order = (changes["only_latest"] + changes["only_requested"] + changes["both"]
+                 if changes else (before or []) + (after or []))
+        ids = [aid for aid in order if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{2,127}", aid)]
+
+        async def describe(aid: str) -> None:
+            try:
+                data = DEMO_ADVISORIES.get(aid) if demo else (
+                    await asyncio.wait_for(client.deps_get_advisory(aid), timeout=5)
+                ).output
+            except (B3IQError, TimeoutError):
+                return
+            if not isinstance(data, dict) or data.get("id") != aid:
+                return
+            label = data.get("title")
+            if isinstance(label, str) and label.strip() and label.strip() != aid:
+                titles[aid] = label.strip()[:240]
+
+        await asyncio.gather(*(describe(aid) for aid in ids[:4]))
+    return {
+        "package": name, "requested": current, "latest": candidate, "changes": changes,
+        "demo_mode": demo, "advisory_titles": titles,
+    }

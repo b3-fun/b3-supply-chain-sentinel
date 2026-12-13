@@ -36,6 +36,7 @@ class CreateScanRequest(BaseModel):
 
 class CompareRequest(BaseModel):
     spec: str = Field(max_length=343)
+    include_titles: bool = False
 
 
 class RunRoutineRequest(BaseModel):
@@ -229,7 +230,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         started = time.perf_counter()
         try:
             name, version = split_npm_pin(body.spec)
-            output = await compare_npm(app.state.b3iq, name, version, demo=cfg.demo_mode)
+            output = await compare_npm(
+                app.state.b3iq, name, version, demo=cfg.demo_mode, include_titles=body.include_titles
+            )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except B3IQError as exc:

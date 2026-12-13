@@ -1761,6 +1761,7 @@
   function updateComparisonMode() {
     if (state.screen !== "routine") return;
     setHeaderStatus(state.demoMode ? "warning" : "live", state.demoMode ? "Demo" : "Ready");
+    document.querySelector(".title-option").hidden = state.demoMode;
     $("compare-btn").textContent = state.demoMode ? "Run demo" : "Check live";
   }
 
@@ -1808,42 +1809,55 @@
     state.compareRevision++;
     const { requested, latest, changes, demo_mode, package: name } = run.output;
     const same = requested.version === latest.version;
-    const source = demo_mode ? "Sample data · offline" : `deps.dev · ${formatShortTime(run.created_at)}`;
+    const data = run.output;
     const releases = [requested, latest];
-    const max = Math.max(1, ...releases.map(r => r.advisories?.length || 0));
-    const chart = releases.map((release, i) => {
-      const count = release.advisories?.length;
-      const width = 100 * (count || 0) / max;
-      const status = release.deprecated === null ? "Deprecation unknown" : release.deprecated ? "Deprecated" : "Not deprecated";
-      return `<div class="compare-release">
-        <span class="b3-label">${i ? "Registry default" : "Selected version"}</span>
-        <strong class="mono">${escapeHtml(release.version)}</strong>
-        <div class="compare-track" aria-hidden="true" ${count == null ? "hidden" : ""}><i style="width:${width}%"></i></div>
-        <b>${count == null ? "Advisories unknown" : count + (count === 1 ? " advisory" : " advisories")}</b>
-        <span class="muted">License · ${escapeHtml(release.licenses.join(", ") || "Unknown")}</span>
-        <span class="${release.deprecated ? "tag-deprecated" : "muted"}">${status}</span>
-      </div>`;
-    }).join("");
+    const source = demo_mode ? "Sample data · offline" : "deps.dev · " + formatShortTime(run.created_at);
+    const cell = (value, tone) => `<span class="b3-pill" data-tone="${tone}">${value}</span>`;
+    const count = r => r.advisories == null ? "Unknown" : cell(r.advisories.length, r.advisories.length ? "warning" : "quiet");
+    const licenses = r => [...new Set((r.licenses || []).filter(Boolean))].sort().join(", ");
+    const status = r => r.deprecated == null ? "Unknown" : r.deprecated ? cell("Yes","warning") : "No";
+    const matrixRow = (label, display, changed) => `<tr>
+      <th scope="row">${label}${changed ? '<small>Changed</small>' : ''}</th>
+      ${releases.map(r => `<td>${display(r)}</td>`).join("")}</tr>`;
     const groups = changes ? [
-      [`Only on ${escapeHtml(requested.version)}`, changes.only_requested],
+      ["Only on " + latest.version, changes.only_latest],
       ["On both versions", changes.both],
-      [`Only on ${escapeHtml(latest.version)}`, changes.only_latest],
-    ] : [];
-    const rows = groups.flatMap(([label, ids]) => ids.map(id => `<li>
-        <span>${label}</span>
-        ${demo_mode ? `<span class="mono">${escapeHtml(id)}</span>` :
-          `<a href="https://osv.dev/vulnerability/${encodeURIComponent(id)}" class="mono cve-link" target="_blank" rel="noopener noreferrer">${escapeHtml(id)} ↗</a>`}
-      </li>`)).join("");
-    const note = demo_mode ? "Illustrative metadata only. Verify current advisories before updating."
-      : !changes ? "Missing advisory data. The change is unknown."
-      : same ? "Your version matches the registry default."
-      : rows ? "Review compatibility and each advisory before updating." : "No advisories listed for either release.";
+      ["Only on " + requested.version, changes.only_requested],
+    ] : releases.map(r => ["Listed on " + r.version, r.advisories || []]);
+    const details = groups.filter(([,ids]) => ids.length).map(([label, ids]) => `
+      <section class="release-group"><h3>${escapeHtml(label)}</h3>
+        ${ids.map(id => {
+          const title = data.advisory_titles?.[id];
+          const link = /^[-\w.:]+$/.test(id)
+            ? `<a class="mono" target="_blank" rel="noopener noreferrer" href="https://osv.dev/vulnerability/${encodeURIComponent(id)}">${escapeHtml(id)} ↗</a>`
+            : `<span class="mono">${escapeHtml(id)}</span>`;
+          return `<div>${typeof title === "string" ? `<span>${escapeHtml(title)}</span>` : ""}${link}</div>`;
+        }).join("")}
+      </section>`).join("");
+    const verdict = !changes ? "Advisory coverage incomplete. Differences unknown."
+      : same ? "Selected version is the registry default."
+      : !details ? "Neither version lists an advisory."
+      : `${changes.only_requested.length} no longer listed · ${changes.both.length} shared · ${changes.only_latest.length} newly listed`;
+    const version = (r, heading) => {
+      const url = `https://deps.dev/npm/${encodeURIComponent(name)}/${encodeURIComponent(r.version)}`;
+      const title = escapeHtml(r.version);
+      return `<th scope="col">${heading}<strong class="mono">${demo_mode ? title :
+        `<a href="${url}" target="_blank" rel="noopener noreferrer">${title} ↗</a>`}</strong></th>`;
+    };
     $("compare-result").innerHTML = `
       <div class="subhead-row"><h2 class="panel-title mono">${escapeHtml(name)}</h2>
-        <span class="b3-pill" data-tone="${demo_mode ? "warning" : "quiet"}">${source}</span></div>
-      <div class="compare-releases">${chart}</div>
-      <ul class="compare-advisories">${rows}</ul>
-      <p class="panel-desc">${note}</p>`;
+        <span class="b3-pill" data-tone="${demo_mode ? "warning" : "quiet"}">${escapeHtml(source)}</span></div>
+      <table class="release-matrix" aria-label="npm version comparison">
+        <thead><tr><th scope="col">Version</th>${version(requested, "Selected")}${version(latest,"Registry default")}</tr></thead>
+        <tbody>
+          ${matrixRow("Advisories", count, changes && (changes.only_requested.length || changes.only_latest.length))}
+          ${matrixRow("License", r=>escapeHtml(licenses(r) || "Unknown"), releases.every(licenses) && licenses(requested)!==licenses(latest))}
+          ${matrixRow("Deprecated", status, releases.every(r=>r.deprecated!=null) && requested.deprecated!==latest.deprecated)}
+        </tbody>
+      </table>
+      <div class="release-verdict">${verdict}</div>
+      ${details}
+      <p class="panel-desc">${demo_mode ? "Illustrative data. " : ""}Compatibility untested. Run your project’s tests before updating.</p>`;
     $("compare-result").hidden = false;
     markComparison(run.id);
     $("compare-spec").value = run.input.spec;
@@ -1895,7 +1909,7 @@
     if (state.demoMode) activity.log("Sample", "Loading example releases");
     else activity.log("deps.dev", "Comparing requested and default releases");
     try {
-      const { run } = await apiJson("./api/npm-comparisons", { method: "POST", body: JSON.stringify({ spec }) });
+      const { run } = await apiJson("./api/npm-comparisons", { method: "POST", body: JSON.stringify({ spec, include_titles: $("include-titles").checked }) });
       state.comparisonRead += 1;
       state.compareRuns = [run, ...state.compareRuns.filter(r => r.id !== run.id)].slice(0, 12);
       renderComparisons();
