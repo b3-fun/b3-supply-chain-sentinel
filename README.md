@@ -1,6 +1,6 @@
 # Supply Chain Sentinel
 
-**Which advisories change between two npm releases?** Open the lodash example to compare `4.17.15` with a sample registry default. Switch to axios or request to inspect a different comparison. The examples use bundled metadata and make no registry calls.
+Compare npm releases before you upgrade. See which advisories, licenses and deprecation notices change without running package code.
 
 <p align="center">
   <a href="https://b3iq.org/deploy?repo=https://github.com/b3-fun/b3-supply-chain-sentinel">
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="./assets/preview.png" alt="Sample lodash comparison showing advisory counts, licenses and deprecation status side by side" width="1040" />
+  <a href="https://supply-chain-sentinel.b3iq.app"><img src="./assets/preview.png" alt="Sample comparison showing two advisories in one lodash release and none in the other" width="1040" /></a>
 </p>
 
 ## Check a dependency

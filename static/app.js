@@ -330,7 +330,7 @@
 
   // --- Screen Switching (Scan Report vs New Audit Composer vs Watch Routine) ---
 
-  function showScreen(screenName, { keepTimeline = false } = {}) {
+  function showScreen(screenName, { keepTimeline = false, refreshSaved = true } = {}) {
     state.screen = screenName;
     closeExportMenu();
 
@@ -364,7 +364,7 @@
       el.pageTitle.textContent = "Compare npm releases";
       el.pageLead.textContent = "Check advisories, licenses and deprecation without running package code.";
       updateComparisonMode();
-      loadComparisons();
+      if (refreshSaved) void loadComparisons();
     } else if (state.activeScan) {
       updateScanHeader(state.activeScan);
     }
@@ -2197,6 +2197,8 @@
     wireEvents();
 
     try {
+      // Saved comparisons can load independently of the launch controls.
+      void loadComparisons();
       const [health, presetData, scanData] = await Promise.all([
         apiJson("./healthz"),
         apiJson("./api/presets"),
@@ -2215,7 +2217,7 @@
 
       $("compare-btn").disabled = false;
       renderExamples(presetData.comparison_examples || []);
-      showScreen("routine");
+      showScreen("routine", { refreshSaved: false });
     } catch (err) {
       el.globalNotice.className = "alert-banner is-error";
       el.globalNotice.textContent = `Initialization error: ${err.message}`;
