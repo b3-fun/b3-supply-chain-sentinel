@@ -36,8 +36,6 @@ def _env_float(name: str, default: float) -> float:
 class Settings:
     app_name: str = "b3-supply-chain-sentinel"
     app_version: str = "1.0.0"
-    b3iq_api_url: str = "http://127.0.0.1:7700"
-    b3iq_api_key: str = ""
     b3iq_model: str = "b3os/default"
     data_dir: Path = Path("./data")
     demo_mode: bool = False
@@ -47,16 +45,10 @@ class Settings:
     max_direct_packages: int = 40
     max_transitive_checks: int = 12
     max_concurrency: int = 6
-    retry_delays: tuple[float, ...] = (1.5, 3.0, 5.0)
 
     @property
     def db_path(self) -> Path:
         return self.data_dir / "sentinel.db"
-
-    @property
-    def has_explicit_api_key(self) -> bool:
-        key = self.b3iq_api_key.strip()
-        return bool(key) and key.lower() != "in-sandbox"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -68,16 +60,6 @@ class Settings:
             or ""
         ).strip()
         return cls(
-            b3iq_api_url=(
-                os.getenv("B3IQ_API_URL")
-                or os.getenv("B3OS_API_URL")
-                or "http://127.0.0.1:7700"
-            ).strip().rstrip("/"),
-            b3iq_api_key=(
-                os.getenv("B3IQ_API_KEY")
-                or os.getenv("B3OS_API_KEY")
-                or ""
-            ).strip(),
             b3iq_model=(
                 os.getenv("B3IQ_MODEL")
                 or os.getenv("B3OS_MODEL")

@@ -1,48 +1,20 @@
 from __future__ import annotations
 
-import asyncio
 import base64
 import time
 import zlib
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
-from typing import Any
-from urllib.parse import quote, urlencode
+from typing import Any, Awaitable, TypeVar
 
-import httpx
+import b3iq
+from b3iq import AsyncB3IQ
 
 from app.config import Settings
 
 DEFAULT_ACTION_MAJOR = "1"
-RETRYABLE_STATUSES = {429, 503}
-MAX_RETRY_AFTER_S = 6.0
-NON_ROUTE_404_CODES = {
-    "action_not_found",
-    "pack_not_found",
-    "resource_not_found",
-    "not_found",
-}
+DEFAULT_MAX_RETRIES = 3
 
-
-def _parse_retry_after(header_value: str | None) -> float | None:
-    if not header_value:
-        return None
-    raw = header_value.strip()
-    if not raw:
-        return None
-    try:
-        return max(0.0, min(float(raw), MAX_RETRY_AFTER_S))
-    except ValueError:
-        pass
-    try:
-        dt = parsedate_to_datetime(raw)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        delta = (dt - datetime.now(timezone.utc)).total_seconds()
-        return max(0.0, min(delta, MAX_RETRY_AFTER_S))
-    except (TypeError, ValueError):
-        return None
+T = TypeVar("T")
 
 
 def _format_transient_error(status: int, code: str, detail: str) -> str:
@@ -117,138 +89,40 @@ def normalize_action_ref(ref: str) -> str:
     return f"{cleaned}@{DEFAULT_ACTION_MAJOR}"
 
 
-def _extract_error(response: httpx.Response) -> tuple[str, str]:
-    try:
-        payload = response.json()
-    except ValueError:
-        text = response.text.strip()
-        return f"http_{response.status_code}", (text[:300] or response.reason_phrase)
-
-    if isinstance(payload, dict):
-        if isinstance(payload.get("error"), dict):
-            err = payload["error"]
-            pack_err = err.get("pack_error") if isinstance(err.get("pack_error"), dict) else None
-            pack_code = str(pack_err.get("code") or "") if pack_err else ""
-            raw_code = str(err.get("code") or err.get("type") or f"http_{response.status_code}")
-            code = pack_code if pack_code in {"not_found", "rate_limited"} else raw_code
-            detail = str(
-                (pack_err.get("message") if pack_err else None)
-                or err.get("message")
-                or err.get("detail")
-                or response.reason_phrase
-            )
-            return code, detail
-        pack_err = payload.get("pack_error") if isinstance(payload.get("pack_error"), dict) else None
-        pack_code = str(pack_err.get("code") or "") if pack_err else ""
-        raw_code = str(payload.get("code") or f"http_{response.status_code}")
-        code = pack_code if pack_code in {"not_found", "rate_limited"} else raw_code
-        detail = str(
-            (pack_err.get("message") if pack_err else None)
-            or payload.get("detail")
-            or payload.get("message")
-            or payload.get("error")
-            or response.reason_phrase
-        )
-        return code, detail
-    return f"http_{response.status_code}", str(payload)[:300]
-
-
 class B3IQClient:
-    """Async client for B3IQ in-sandbox (http://127.0.0.1:7700) and remote gateways."""
+    """What the sentinel needs from B3IQ, called through the `b3iq` SDK."""
 
-    def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
+    def __init__(self, settings: Settings, *, sdk: AsyncB3IQ | None = None) -> None:
         self.settings = settings
-        self.base_url = settings.b3iq_api_url.rstrip("/")
-        self._owns_client = client is None
-        self._client = client or httpx.AsyncClient(
-            base_url=self.base_url,
-            timeout=httpx.Timeout(settings.request_timeout_s, connect=10.0),
-            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
-        )
+        # With no options the SDK finds its own way: inside the deployed service it calls the API with no key
+        # (the service's `uses:` grant in b3iq.yaml decides what it may call), and on a developer's machine it
+        # uses B3IQ_API_KEY.
+        self._b3iq = sdk or AsyncB3IQ(timeout=settings.request_timeout_s, max_retries=DEFAULT_MAX_RETRIES)
 
     async def close(self) -> None:
-        if self._owns_client:
-            await self._client.aclose()
+        await self._b3iq.aclose()
 
-    def _headers(
-        self,
-        *,
-        content_type: str | None = "application/json",
-        require_bearer_placeholder: bool = False,
-        extra: dict[str, str] | None = None,
-    ) -> dict[str, str]:
-        headers: dict[str, str] = {"Accept": "application/json"}
-        if content_type:
-            headers["Content-Type"] = content_type
-        if self.settings.has_explicit_api_key:
-            headers["Authorization"] = f"Bearer {self.settings.b3iq_api_key}"
-        elif require_bearer_placeholder:
-            headers["Authorization"] = "Bearer in-sandbox"
-        if extra:
-            headers.update(extra)
-        return headers
-
-    async def _request_json(
-        self,
-        method: str,
-        path: str,
-        *,
-        json_body: Any = None,
-        raw_body: bytes | None = None,
-        content_type: str | None = "application/json",
-        timeout_s: float | None = None,
-        require_bearer_placeholder: bool = False,
-        retry_on_503: bool = True,
-    ) -> Any:
-        headers = self._headers(
-            content_type=content_type,
-            require_bearer_placeholder=require_bearer_placeholder,
-        )
-        retry_delays = self.settings.retry_delays
-        max_attempts = 1 + len(retry_delays)
-        response: httpx.Response | None = None
-
-        for attempt in range(max_attempts):
-            try:
-                response = await self._client.request(
-                    method,
-                    path,
-                    json=json_body if raw_body is None else None,
-                    content=raw_body,
-                    headers=headers,
-                    timeout=timeout_s or self.settings.request_timeout_s,
-                )
-            except httpx.TimeoutException as exc:
-                raise B3IQError(504, "upstream_timeout", f"B3IQ request timed out: {exc}", path) from exc
-            except httpx.HTTPError as exc:
-                raise B3IQError(
-                    502,
-                    "upstream_unreachable",
-                    f"Failed to reach B3IQ API at {self.base_url}: {exc}",
-                    path,
-                ) from exc
-
-            retryable = RETRYABLE_STATUSES if retry_on_503 else {429}
-            if response.status_code in retryable and attempt < len(retry_delays):
-                base_delay = retry_delays[attempt]
-                if base_delay > 0:
-                    retry_after = _parse_retry_after(response.headers.get("Retry-After"))
-                    await asyncio.sleep(retry_after if retry_after is not None else base_delay)
-                continue
-
-            if response.status_code >= 400:
-                code, detail = _extract_error(response)
-                detail = _format_transient_error(response.status_code, code, detail)
-                raise B3IQError(response.status_code, code, detail, path)
-            break
-
-        assert response is not None
-        if not response.content:
-            return {}
+    async def _call(self, endpoint: str, request: Awaitable[T]) -> T:
+        """Await one SDK call, reporting a failure as the app's own `B3IQError`."""
         try:
-            return response.json()
-        except ValueError:
-            return {"raw": response.text}
+            return await request
+        except b3iq.B3IQTimeoutError as exc:
+            raise B3IQError(504, "upstream_timeout", exc.detail, endpoint) from exc
+        except b3iq.B3IQConnectionError as exc:
+            raise B3IQError(502, "upstream_unreachable", exc.detail, endpoint) from exc
+        except b3iq.B3IQError as exc:
+            status, code, detail = exc.status or 502, exc.code, exc.detail
+            pack_error = (exc.problem or {}).get("pack_error")
+            if isinstance(pack_error, dict):
+                # A pack reads the third party's error for its caller, and the scanner tells a missing package
+                # from an outage by that reading: its message is the detail, `rate_limited` is the code, and
+                # `not_found` is the code with a 404.
+                detail = str(pack_error.get("message") or detail)
+                if pack_error.get("code") == "not_found":
+                    status, code = 404, "not_found"
+                elif pack_error.get("code") == "rate_limited":
+                    code = "rate_limited"
+            raise B3IQError(status, code, _format_transient_error(status, code, detail), endpoint) from exc
 
     # --- Actions (io.b3os/deps-dev) ---
 
@@ -259,30 +133,13 @@ class B3IQClient:
         *,
         timeout_s: float = 35.0,
     ) -> ActionCallResult:
-        """Call a B3IQ Action Pack via POST /v1/actions/call (falling back to /v1/actions/invoke on route-404)."""
+        """Call an action of a B3IQ pack, such as `io.b3os/deps-dev/get-package`."""
         started = time.perf_counter()
         versioned_ref = normalize_action_ref(ref)
-        payload = {"ref": versioned_ref, "input": input_payload or {}}
-        endpoint = "/v1/actions/call"
-        try:
-            data = await self._request_json(
-                "POST",
-                endpoint,
-                json_body=payload,
-                timeout_s=timeout_s,
-            )
-        except B3IQError as exc:
-            if exc.status == 404 and exc.code not in NON_ROUTE_404_CODES:
-                endpoint = "/v1/actions/invoke"
-                data = await self._request_json(
-                    "POST",
-                    endpoint,
-                    json_body={"ref": ref, "input": input_payload or {}},
-                    timeout_s=timeout_s,
-                )
-            else:
-                raise
-
+        data = await self._call(
+            "/v1/actions/call",
+            self._b3iq.actions.call({"ref": versioned_ref, "input": input_payload or {}}, timeout=timeout_s),
+        )
         duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
         if isinstance(data, dict) and "output" in data:
             output = data["output"]
@@ -299,7 +156,6 @@ class B3IQClient:
             output=output,
             duration_ms=duration_ms,
             upstream_status=upstream_status if isinstance(upstream_status, int) else None,
-            endpoint=endpoint,
         )
 
     async def deps_get_package(self, system: str, name: str, limit: int = 20) -> ActionCallResult:
@@ -343,25 +199,25 @@ class B3IQClient:
         engine: str = "fetch",
         timeout_s: float = 30.0,
     ) -> dict[str, Any]:
-        return await self._request_json(
-            "POST",
+        return await self._call(
             "/v1/vision/scrape",
-            json_body={
-                "url": url,
-                "formats": formats or ["raw_html", "text"],
-                "only_main_content": only_main_content,
-                "engine": engine,
-            },
-            timeout_s=timeout_s,
+            self._b3iq.vision.scrape(
+                {
+                    "url": url,
+                    "formats": formats or ["raw_html", "text"],
+                    "only_main_content": only_main_content,
+                    "engine": engine,
+                },
+                timeout=timeout_s,
+            ),
         )
 
     # --- Isolated Firecracker Sandboxes (template: base, egress: deny, zero secrets, zero grant) ---
 
     async def get_sandbox(self, sandbox_id: str) -> dict[str, Any]:
-        return await self._request_json(
-            "GET",
-            f"/v1/sandboxes/{quote(sandbox_id, safe='')}",
-            timeout_s=10.0,
+        return await self._call(
+            f"/v1/sandboxes/{sandbox_id}",
+            self._b3iq.sandboxes.get_sandbox(sandbox_id, timeout=10.0),
         )
 
     async def inspector_tags(self) -> dict[str, str]:
@@ -392,36 +248,37 @@ class B3IQClient:
         tags = await self.inspector_tags()
         if metadata:
             tags.update(metadata)
-        body = {
-            "template": "base",
-            "vcpu": 1,
-            "memory_mib": 512,
-            "timeout_s": self.settings.sandbox_timeout_s,
-            "on_idle": "stop",
-            "egress": {"mode": "deny"},
-            "metadata": tags,
-        }
-        return await self._request_json("POST", "/v1/sandboxes", json_body=body, timeout_s=60.0)
+        return await self._call(
+            "/v1/sandboxes",
+            self._b3iq.sandboxes.create_sandbox(
+                {
+                    "template": "base",
+                    "vcpu": 1,
+                    "memory_mib": 512,
+                    "timeout_s": self.settings.sandbox_timeout_s,
+                    "on_idle": "stop",
+                    "egress": {"mode": "deny"},
+                    "metadata": tags,
+                },
+                timeout=60.0,
+            ),
+        )
 
     async def write_sandbox_file(self, sandbox_id: str, path: str, content: str | bytes) -> None:
-        query = urlencode({"path": path, "mkdir": "1"})
         raw = content.encode("utf-8") if isinstance(content, str) else content
+        endpoint = f"/v1/sandboxes/{sandbox_id}/files"
         try:
-            await self._request_json(
-                "PUT",
-                f"/v1/sandboxes/{quote(sandbox_id, safe='')}/files?{query}",
-                raw_body=raw,
-                content_type="application/octet-stream",
-                timeout_s=30.0,
-                retry_on_503=False,
+            await self._call(
+                endpoint,
+                self._b3iq.sandboxes.write_file(sandbox_id, raw, path=path, mkdir=True, timeout=30.0),
             )
             return
         except B3IQError as exc:
             if exc.status != 503:
                 raise
 
-        # Fallback for upstream PUT /files 503 proxy resets (e.g. >12 KiB payloads or keep-alive drops):
-        # stream zlib+base64 chunks via POST /exec and write atomically inside the sandbox.
+        # When the file route answers 503, the file goes in through exec instead: the compressed bytes are sent
+        # as base64 chunks and unpacked inside the sandbox.
         b64_payload = base64.b64encode(zlib.compress(raw, level=9)).decode("ascii")
         chunk_size = 6000
         chunks = [b64_payload[i : i + chunk_size] for i in range(0, len(b64_payload), chunk_size)] or [""]
@@ -445,7 +302,7 @@ class B3IQClient:
                     502,
                     "sandbox_file_write_failed",
                     f"Fallback write chunk {idx} failed for {path}: {res.stderr[:200]}",
-                    f"/v1/sandboxes/{sandbox_id}/files",
+                    endpoint,
                 )
 
         unpack_py = (
@@ -466,7 +323,7 @@ class B3IQClient:
                 502,
                 "sandbox_file_write_failed",
                 f"Fallback unpack failed for {path}: {res.stderr[:200]}",
-                f"/v1/sandboxes/{sandbox_id}/files",
+                endpoint,
             )
 
     async def exec_sandbox(
@@ -478,15 +335,13 @@ class B3IQClient:
         timeout_ms: int = 25_000,
     ) -> SandboxExecResult:
         started = time.perf_counter()
-        data = await self._request_json(
-            "POST",
-            f"/v1/sandboxes/{quote(sandbox_id, safe='')}/exec",
-            json_body={
-                "cmd": cmd,
-                "cwd": cwd,
-                "timeout_ms": timeout_ms,
-            },
-            timeout_s=(timeout_ms / 1000.0) + 15.0,
+        data = await self._call(
+            f"/v1/sandboxes/{sandbox_id}/exec",
+            self._b3iq.sandboxes.exec(
+                sandbox_id,
+                {"cmd": cmd, "cwd": cwd, "timeout_ms": timeout_ms},
+                timeout=(timeout_ms / 1000.0) + 15.0,
+            ),
         )
         duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
         if not isinstance(data, dict):
@@ -501,10 +356,9 @@ class B3IQClient:
         )
 
     async def delete_sandbox(self, sandbox_id: str) -> None:
-        await self._request_json(
-            "DELETE",
-            f"/v1/sandboxes/{quote(sandbox_id, safe='')}",
-            timeout_s=15.0,
+        await self._call(
+            f"/v1/sandboxes/{sandbox_id}",
+            self._b3iq.sandboxes.delete_sandbox(sandbox_id, timeout=15.0),
         )
 
     # --- Inference (b3os/default) ---
@@ -520,18 +374,17 @@ class B3IQClient:
     ) -> ChatResult:
         started = time.perf_counter()
         chosen_model = model or self.settings.b3iq_model
-        data = await self._request_json(
-            "POST",
+        data = await self._call(
             "/v1/infer/chat/completions",
-            json_body={
-                "model": chosen_model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-                "stream": False,
-            },
-            timeout_s=timeout_s,
-            require_bearer_placeholder=True,
+            self._b3iq.infer.create_chat_completion(
+                {
+                    "model": chosen_model,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                },
+                timeout=timeout_s,
+            ),
         )
         duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
         content = ""
@@ -561,9 +414,14 @@ class B3IQClient:
         *,
         wait_s: int = 30,
     ) -> dict[str, Any]:
-        return await self._request_json(
-            "POST",
-            f"/v1/routines/{quote(name, safe='')}/runs?wait={max(1, min(60, wait_s))}",
-            json_body={"input": input_payload or {}},
-            timeout_s=float(wait_s + 15),
+        # One request that waits up to `wait_s` seconds for the run. A run that failed is returned as it is.
+        return await self._call(
+            f"/v1/routines/{name}/runs",
+            self._b3iq.routines.create_run(
+                name,
+                {"input": input_payload or {}},
+                wait=float(max(1, min(60, wait_s))),
+                raise_on_failure=False,
+                timeout=float(wait_s + 15),
+            ),
         )
