@@ -46,13 +46,13 @@ class RunRoutineRequest(BaseModel):
     project: str = Field(default="github.com/lodash/lodash", min_length=1, max_length=220)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, b3iq_client: B3IQClient | None = None) -> FastAPI:
     cfg = settings or Settings.from_env()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         db = SentinelDB(cfg.db_path)
-        b3iq = B3IQClient(cfg)
+        b3iq = b3iq_client or B3IQClient(cfg)
         orchestrator = ScanOrchestrator(cfg, db, b3iq)
         app.state.settings = cfg
         app.state.db = db

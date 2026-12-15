@@ -600,7 +600,7 @@ class ScanOrchestrator:
                 first_err.status,
                 first_err.code,
                 f"Failed to query io.b3os/deps-dev via B3IQ gateway ({first_err.detail}). "
-                "Verify B3IQ_API_URL / B3IQ_API_KEY or set DEMO_MODE=1 for offline preview.",
+                "Verify B3IQ_API_KEY or set DEMO_MODE=1 for offline preview.",
                 first_err.endpoint,
             )
 
