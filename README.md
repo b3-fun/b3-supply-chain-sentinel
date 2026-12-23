@@ -46,7 +46,7 @@ Open [localhost:8000](http://localhost:8000). **Demo mode** uses fixtures. Try `
 
 Deploy your fork with [b3iq.yaml](./b3iq.yaml). Select **New audit** and provide a public GitHub URL or a `package.json`, `requirements.txt`, `pyproject.toml` or `Cargo.toml` manifest. Select **Run audit** to inspect dependencies and optionally check install scripts. Defaults cover up to 40 direct packages and 12 transitive checks. Choose **Compare this release** on an npm package to check its version.
 
-The default deployment shares saved audits and comparisons. Use public package names and manifests without credentials. Restrict access before processing private projects or allowing visitors to spend credits.
+The app opens with a link you share: run `b3iq app link` for one. Everyone with it sees the same saved audits and comparisons and can spend your credits. Use public package names and manifests without credentials. To let anyone in, set `access: public` in the manifest, which needs credit on your account.
 
 ## API
 
